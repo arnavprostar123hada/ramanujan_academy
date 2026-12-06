@@ -37,7 +37,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
   const [students, setStudents] = useState<Student[]>([]);
   const [parentContacts, setParentContacts] = useState<ParentContact[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
-  const [feeAccountBatches, setFeeAccountBatches] = useState<{ id: string; batch_snapshot: string | null }[]>([]);
+  const [feeAccountBatches, setFeeAccountBatches] = useState<{ id: string; student_id: string; batch_snapshot: string | null }[]>([]);
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [studentDraft, setStudentDraft] = useState({ class_name: "", board: "", batch: "", branch_id: "", total_fee: "", scholarship: "0", discount: "0", next_due_date: "", fee_structure_id: "" });
   const [ledger, setLedger] = useState<Ledger[]>([]);
@@ -75,7 +75,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
       isOwner ? (supabase as any).from("finance_liabilities").select("id,start_date,outstanding_amount,status").order("start_date") : Promise.resolve({data:[],error:null}),
       isOwner ? (supabase as any).from("finance_liability_transactions").select("liability_id,transaction_date,transaction_type,amount,payment_mode,cash_bank").order("transaction_date") : Promise.resolve({data:[],error:null}),
       supabase.from("branches").select("id,name").eq("active", true).order("name"),
-      supabase.from("fee_accounts").select("id,batch_snapshot"),
+      supabase.from("fee_accounts").select("id,student_id,batch_snapshot"),
     ]);
     const parentIds = [...new Set(((s.data as Student[] | null) || []).map(row => row.parent_id).filter((id): id is string => !!id))];
     const parentResult = parentIds.length ? await supabase.from("parents").select("id,name,phone,whatsapp_phone,whatsapp_consent").in("id", parentIds) : { data: [], error: null };
@@ -107,7 +107,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
     setStudents((s.data as Student[]) || []);
     setParentContacts((parentResult.data as ParentContact[]) || []);
     setBranches((branchRows.data as Branch[]) || []);
-    setFeeAccountBatches((feeAccountRows.data as { id: string; batch_snapshot: string | null }[]) || []);
+    setFeeAccountBatches((feeAccountRows.data as { id: string; student_id: string; batch_snapshot: string | null }[]) || []);
     setLedger((l.data as Ledger[]) || []);
     setStructures((fs.data as FeeStructure[]) || []);
     setPayments((allPayments as Payment[]) || []);
@@ -133,7 +133,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
     return (!search || text.includes(search.toLowerCase())) && (batchFilter === "All" || r.batch === batchFilter);
   });
   const accountStudent = useMemo(() => new Map(ledger.filter(r => r.fee_account_id).map(r => [r.fee_account_id as string, r])), [ledger]);
-  const accountBatch = useMemo(() => new Map(feeAccountBatches.map(a => [a.id, a.batch_snapshot])), [feeAccountBatches]);
+  const accountBatch = useMemo(() => new Map(feeAccountBatches.map(a => [a.id, a.batch_snapshot || students.find(s => s.id === a.student_id)?.batch || null])), [feeAccountBatches]);
   const selectedStudent = students.find(s => s.id === plan.student_id);
   const matchingStructures = structures.filter(fs => selectedStudent && fs.class === selectedStudent.class && (fs.board === "Any" || fs.board === selectedStudent.board) && fs.academic_year === (selectedStudent.academic_year || "2026-27"));
 
