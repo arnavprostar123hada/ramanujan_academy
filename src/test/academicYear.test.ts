@@ -19,4 +19,8 @@ describe("academic year finance scoping", () => {
   it("returns unique years in descending order", () => {
     expect(uniqueAcademicYears(["2025-26", "2026-27", "2025-26", null])).toEqual(["2026-27", "2025-26"]);
   });
+
+  it("ignores null and blank academic-year values", () => {
+    expect(uniqueAcademicYears([null, undefined, "", "   ", "2026-27"])).toEqual(["2026-27"]);
+  });
 });
