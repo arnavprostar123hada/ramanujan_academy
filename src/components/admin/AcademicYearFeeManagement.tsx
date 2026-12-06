@@ -11,7 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { academicYearForDate, matchesAcademicYearScope, uniqueAcademicYears } from "@/lib/finance/academicYear";
 import logo from "@/assets/logo.jpg";
 
-type Student = { id: string; name: string; class: string; board: string | null; batch: string | null; branch_id: string | null; academic_year: string | null; admission_date: string | null; status: string };
+type Student = { id: string; name: string; class: string; board: string | null; batch: string | null; branch_id: string | null; parent_id: string | null; academic_year: string | null; admission_date: string | null; status: string };
 type Branch = { id: string; name: string; code: string | null };
 type FeeStructure = { id: string; academic_year: string; class: string; board: string; course_name: string; fee_amount: number };
 type Enrollment = {
@@ -92,6 +92,8 @@ export function AcademicYearFeeManagement() {
   const [feeStructureId, setFeeStructureId] = useState("");
   const [payment, setPayment] = useState({ amount: "", payment_date: today(), payment_mode: "Cash", fee_type: "Tuition Fee", cash_bank: "Cash", reference_number: "", notes: "" });
   const [plan, setPlan] = useState({ count: "4", first_due_date: today(), interval: "1" });
+  const [parentConsent, setParentConsent] = useState(false);
+  const [consentSource, setConsentSource] = useState("");
   const [enrolment, setEnrolment] = useState({
     student_id: "", academic_year: currentYear, branch_id: "", class_name: "", board: "",
     batch: "", course_name: "General", admission_date: today(), status: "active",
@@ -100,7 +102,7 @@ export function AcademicYearFeeManagement() {
   const load = useCallback(async () => {
     setLoading(true);
     const [s, b, fs, l] = await Promise.all([
-      supabase.from("students").select("id,name,class,board,batch,branch_id,academic_year,admission_date,status").order("name"),
+      supabase.from("students").select("id,name,class,board,batch,branch_id,parent_id,academic_year,admission_date,status").order("name"),
       supabase.from("branches").select("id,name,code").eq("active", true).order("name"),
       supabase.from("fee_structures").select("id,academic_year,class,board,course_name,fee_amount").eq("is_active", true).order("academic_year").order("class"),
       (supabase as any).from("finance_enrollment_ledger").select("*").order("academic_year", { ascending: false }).order("student_name"),
@@ -130,6 +132,28 @@ export function AcademicYearFeeManagement() {
   }), [ledger, year, branch, search]);
 
   const selected = filtered.find(row => row.enrollment_id === selectedId) || ledger.find(row => row.enrollment_id === selectedId) || null;
+  const selectedStudent = selected ? students.find(s => s.id === selected.student_id) : null;
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedStudent?.parent_id) {
+      setParentConsent(false);
+      setConsentSource("");
+      return () => { active = false; };
+    }
+    void (async () => {
+      const { data, error } = await (supabase as any).from("parents")
+        .select("whatsapp_consent,whatsapp_consent_source").eq("id", selectedStudent.parent_id).maybeSingle();
+      if (!active) return;
+      if (error) {
+        toast({ title: "Parent consent status unavailable", description: error.message, variant: "destructive" });
+        return;
+      }
+      setParentConsent(Boolean(data?.whatsapp_consent));
+      setConsentSource(data?.whatsapp_consent_source || "");
+    })();
+    return () => { active = false; };
+  }, [selectedStudent?.parent_id, toast]);
   const matchingStructures = structures.filter(fs => selected && fs.academic_year === selected.academic_year && fs.class === selected.class && (fs.board === "Any" || fs.board === selected.board));
   const totals = filtered.reduce((acc, row) => ({
     net: acc.net + Number(row.net_fee || 0),
@@ -237,6 +261,26 @@ export function AcademicYearFeeManagement() {
     setSaving(false);
   };
 
+  const saveParentConsent = async () => {
+    if (!selectedStudent?.parent_id) {
+      toast({ title: "No parent is linked to this student", variant: "destructive" });
+      return;
+    }
+    if (parentConsent && !consentSource.trim()) {
+      toast({ title: "Record the consent source", description: "Enter how the parent gave explicit consent before saving.", variant: "destructive" });
+      return;
+    }
+    setSaving(true);
+    const { error } = await (supabase as any).from("parents").update({
+      whatsapp_consent: parentConsent,
+      whatsapp_consent_at: parentConsent ? new Date().toISOString() : null,
+      whatsapp_consent_source: parentConsent ? consentSource.trim() : null,
+    }).eq("id", selectedStudent.parent_id);
+    if (error) toast({ title: "Consent record not saved", description: error.message, variant: "destructive" });
+    else toast({ title: "Parent consent record updated", description: parentConsent ? "Fee WhatsApp alerts may be queued for staff approval." : "Fee WhatsApp alerts are disabled for this parent." });
+    setSaving(false);
+  };
+
   const createSchedule = async () => {
     if (!selected?.fee_account_id) {
       toast({ title: "Apply a fee structure first", variant: "destructive" });
@@ -300,10 +344,18 @@ export function AcademicYearFeeManagement() {
             <Button variant="outline" onClick={() => void createSchedule()} disabled={saving}><CalendarDays className="mr-2 h-4 w-4" />Create schedule</Button>
           </div>
         </div>}
+        <div className="space-y-3 rounded-lg border p-4">
+          <h4 className="font-semibold">Parent WhatsApp consent</h4>
+          {selectedStudent?.parent_id ? <>
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={parentConsent} onChange={e => setParentConsent(e.target.checked)} className="mt-1" /><span>Parent has explicitly opted in to fee-payment WhatsApp notifications. Only tick this after receiving consent.</span></label>
+            {parentConsent && <div className="space-y-1"><Label>Consent source / evidence</Label><Input value={consentSource} onChange={e => setConsentSource(e.target.value)} placeholder="Parent form / signed form / in-person confirmation" /></div>}
+            <Button variant="outline" size="sm" onClick={() => void saveParentConsent()} disabled={saving || (parentConsent && !consentSource.trim())}>Save consent record</Button>
+          </> : <p className="text-sm text-muted-foreground">No parent is linked to this student; WhatsApp alerts remain disabled.</p>}
+        </div>
         {selected.fee_account_id && <div className="space-y-2"><h4 className="font-semibold flex items-center gap-2"><FileText className="h-4 w-4" />Receipt history</h4>
           {receipts.length === 0 ? <p className="text-sm text-muted-foreground">No receipts recorded for this enrolment yet.</p> : <div className="overflow-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="p-2">Receipt</th><th className="p-2">Date</th><th className="p-2">Amount</th><th className="p-2">Cumulative paid</th><th className="p-2">Balance</th><th className="p-2">Reprint</th></tr></thead><tbody>{receipts.map(r => <tr key={r.payment_id} className="border-b"><td className="p-2">{r.receipt_number}</td><td className="p-2">{r.payment_date}</td><td className="p-2">{money(r.amount)}</td><td className="p-2">{money(r.cumulative_paid)}</td><td className="p-2">{money(r.outstanding_after_payment)}</td><td className="p-2"><Button size="sm" variant="outline" onClick={() => printReceipt(r)}><Printer className="mr-1 h-3 w-3" />Print</Button></td></tr>)}</tbody></table></div>}
         </div>}
-        <div className="flex items-center gap-2 text-xs text-muted-foreground"><CheckCircle2 className="h-4 w-4" />Parent WhatsApp notifications, when a valid template exists, are queued for staff approval only. No automatic message is sent by this screen.</div>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground"><CheckCircle2 className="h-4 w-4" />Fee WhatsApp alerts are queued only when explicit parent consent and an active approval-required template exist. Staff approval is required; this screen never sends messages automatically.</div>
       </CardContent>
     </Card>}
   </div>;
