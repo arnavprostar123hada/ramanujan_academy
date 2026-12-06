@@ -272,6 +272,7 @@ const MONTHS = [
 ];
 
 const CLASSES = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th"];
+const STUDENT_SUBJECT_OPTIONS = ["Mathematics","Science","English","Social Science","Physics","Chemistry","Biology","Computer Science","Information Technology","Hindi","Marathi","Sanskrit","Economics","Accountancy","Business Studies"];
 
 const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
   const isOwner = mode === "owner";
@@ -390,7 +391,10 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
     parent_name: "",
     total_fee: "",
     discount: "0",
+    course_name: "",
+    subjects: [] as string[],
   });
+  const [editCourseOptions, setEditCourseOptions] = useState<string[]>([]);
 
   // New teacher form state
   const [newTeacher, setNewTeacher] = useState({
@@ -1176,64 +1180,50 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
   const handleEditStudent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStudent) return;
-    
-    if (!editStudent.name || !editStudent.phone || !editStudent.class) {
-      toast({
-        title: "Missing fields",
-        description: "Please fill name, phone, and class",
-        variant: "destructive",
-      });
+
+    if (!editStudent.name.trim() || !editStudent.phone.trim() || !editStudent.class.trim()) {
+      toast({ title: "Missing fields", description: "Student name, phone and class are required.", variant: "destructive" });
+      return;
+    }
+    const totalFee = editStudent.total_fee.trim() === "" ? null : Number(editStudent.total_fee);
+    const discount = Number(editStudent.discount || 0);
+    if ((totalFee !== null && (!Number.isFinite(totalFee) || totalFee < 0)) || !Number.isFinite(discount) || discount < 0 || (totalFee !== null && discount > totalFee)) {
+      toast({ title: "Invalid fee details", description: "Enter a valid total fee and a discount that does not exceed it.", variant: "destructive" });
       return;
     }
 
     try {
-      const { data, error } = await supabase
-        .from("students")
-        .update({
-          name: editStudent.name,
-          email: editStudent.email || null,
-          phone: editStudent.phone,
-          class: editStudent.class,
-          batch: editStudent.batch || null,
-          board: editStudent.board || null,
-          parent_name: editStudent.parent_name || null,
-        })
-        .eq("id", selectedStudent.id)
-        .select()
-        .single();
-
+      const { data, error } = await (supabase as any).rpc("update_student_profile_course_subjects", {
+        p_student_id: selectedStudent.id,
+        p_name: editStudent.name.trim(),
+        p_email: editStudent.email.trim() || null,
+        p_phone: editStudent.phone.trim(),
+        p_class: editStudent.class,
+        p_batch: editStudent.batch.trim() || null,
+        p_board: editStudent.board.trim() || null,
+        p_parent_name: editStudent.parent_name.trim() || null,
+        p_total_fee: totalFee,
+        p_discount: discount,
+        p_course_name: editStudent.course_name.trim() || null,
+        p_subjects: editStudent.subjects,
+        p_reason: "Updated from Admin/Owner Edit Student dialog",
+      });
       if (error) throw error;
 
-      const totalFee = Number(editStudent.total_fee || 0);
-      const discount = Number(editStudent.discount || 0);
-      const netFee = totalFee - discount;
-      if (!Number.isFinite(totalFee) || !Number.isFinite(discount) || totalFee < 0 || discount < 0 || discount > totalFee) {
-        toast({ title: "Invalid fee details", description: "Enter valid total fees and a discount that does not exceed the total fee.", variant: "destructive" });
-        return;
+      const updatedStudent = (data as any)?.student as Student | undefined;
+      if (updatedStudent) {
+        setStudents(current => current.map(s => s.id === selectedStudent.id ? updatedStudent : s));
+      } else {
+        await fetchData();
       }
-      const { data: existingFee, error: feeReadError } = await (supabase as any)
-        .from("fee_accounts").select("id,opening_collected").eq("student_id", selectedStudent.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
-      if (feeReadError) throw feeReadError;
-      if (totalFee > 0 || existingFee) {
-        const paidOpening = Number(existingFee?.opening_collected || 0);
-        if (netFee < paidOpening) {
-          toast({ title: "Net fee is below already recorded collections", description: "Adjust the discount or verify the opening collection before saving.", variant: "destructive" });
-          return;
-        }
-        const feeValues = { total_fee: totalFee, discount, net_fee: netFee, updated_at: new Date().toISOString() };
-        const feeResult = existingFee
-          ? await (supabase as any).from("fee_accounts").update(feeValues).eq("id", existingFee.id)
-          : await (supabase as any).from("fee_accounts").insert({ ...feeValues, student_id: selectedStudent.id, scholarship: 0, fee_applied_at: new Date().toISOString() });
-        if (feeResult.error) throw feeResult.error;
-      }
-
-      setStudents(students.map(s => s.id === selectedStudent.id ? data as Student : s));
       setIsEditStudentOpen(false);
       setSelectedStudent(null);
-      toast({ title: "Student and fee details updated", description: "Finance will reflect the revised total fee and discount." });
-    } catch (error) {
+      toast({ title: "Student updated successfully", description: "Profile, course, selected subjects and fee details have been saved to the database." });
+    } catch (error: any) {
+      console.error("Student edit failed", error);
       toast({
-        title: "Error updating student",
+        title: "Student update failed",
+        description: error?.message || "The database rejected the update. No partial changes were saved.",
         variant: "destructive",
       });
     }
@@ -1282,12 +1272,32 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
       parent_name: student.parent_name || "",
       total_fee: "",
       discount: "0",
+      course_name: "",
+      subjects: [],
     });
-    const { data: fee, error } = await (supabase as any)
-      .from("fee_accounts").select("total_fee,discount").eq("student_id", student.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (error) console.warn("Could not load student's fee details", error.message);
-    if (fee) setEditStudent(prev => ({ ...prev, total_fee: String(fee.total_fee ?? 0), discount: String(fee.discount ?? 0) }));
+    setEditCourseOptions([]);
     setIsEditStudentOpen(true);
+
+    const [feeResult, subjectResult, enrollmentResult, courseResult] = await Promise.all([
+      (supabase as any).from("fee_accounts").select("total_fee,discount,course_name,academic_year").eq("student_id", student.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+      (supabase as any).from("student_subjects").select("subject").eq("student_id", student.id),
+      (supabase as any).from("student_enrollments").select("course_name").eq("student_id", student.id).eq("status", "active").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+      (supabase as any).from("fee_structures").select("course_name").eq("is_active", true),
+    ]);
+    if (feeResult.error) console.warn("Could not load student's fee details", feeResult.error.message);
+    if (subjectResult.error) console.warn("Could not load student's subjects", subjectResult.error.message);
+    if (courseResult.error) console.warn("Could not load course options", courseResult.error.message);
+    const courseNames = [...new Set((courseResult.data || []).map((r: any) => String(r.course_name || "").trim()).filter(Boolean))].sort();
+    const currentCourse = feeResult.data?.course_name || enrollmentResult.data?.course_name || "";
+    if (currentCourse && !courseNames.includes(currentCourse)) courseNames.unshift(currentCourse);
+    setEditCourseOptions(courseNames);
+    setEditStudent(prev => ({
+      ...prev,
+      total_fee: feeResult.data ? String(feeResult.data.total_fee ?? 0) : "",
+      discount: feeResult.data ? String(feeResult.data.discount ?? 0) : "0",
+      course_name: currentCourse,
+      subjects: [...new Set((subjectResult.data || []).map((r: any) => String(r.subject || "").trim()).filter(Boolean))],
+    }));
   };
 
   const openDeleteDialog = (student: Student) => {
@@ -3804,22 +3814,27 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
                   placeholder="Enter email"
                 />
               </div>
-              <div className="rounded-lg border p-3 space-y-3">
-                <div>
-                  <h4 className="font-semibold">Fees & discount</h4>
-                  <p className="text-xs text-muted-foreground">Enter the total course fee including any extra subjects. Saving updates this student's fee account used by Finance.</p>
+              <div className="rounded-xl border bg-gradient-to-br from-primary/5 via-background to-violet-500/5 p-4 space-y-4">
+                <div><h4 className="font-semibold">Course, subjects & fees</h4><p className="text-xs text-muted-foreground">Select the student's course and enrolled subjects. Existing subject progress is preserved when selections are changed.</p></div>
+                <div className="space-y-1">
+                  <Label htmlFor="edit-course">Course</Label>
+                  <NativeSelect id="edit-course" value={editStudent.course_name} onValueChange={value=>setEditStudent(prev=>({...prev,course_name:value}))} options={editCourseOptions.map(course=>({value:course,label:course}))} placeholder="Select course" />
+                  {editCourseOptions.length===0 && <p className="text-xs text-muted-foreground">No active course names are configured yet. Add a course in Fee Structure Setup first.</p>}
+                </div>
+                <div className="space-y-2">
+                  <Label>Subjects enrolled</Label>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {STUDENT_SUBJECT_OPTIONS.map(subject=><label key={subject} className="flex items-center gap-2 rounded-lg border bg-background/70 p-2 text-sm">
+                      <Checkbox checked={editStudent.subjects.includes(subject)} onCheckedChange={checked=>setEditStudent(prev=>({...prev,subjects:checked?[...prev.subjects,subject]:prev.subjects.filter(s=>s!==subject)}))} />
+                      <span>{subject}</span>
+                    </label>)}
+                  </div>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <Label htmlFor="edit-total-fee">Total course + extra subject fees (₹)</Label>
-                    <Input id="edit-total-fee" type="number" min="0" value={editStudent.total_fee} onChange={e=>setEditStudent({...editStudent,total_fee:e.target.value})} placeholder="e.g. 55000" />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="edit-discount">Discount (₹)</Label>
-                    <Input id="edit-discount" type="number" min="0" value={editStudent.discount} onChange={e=>setEditStudent({...editStudent,discount:e.target.value})} placeholder="0" />
-                  </div>
+                  <div className="space-y-1"><Label htmlFor="edit-total-fee">Total course + subject fees (₹)</Label><Input id="edit-total-fee" type="number" min="0" value={editStudent.total_fee} onChange={e=>setEditStudent({...editStudent,total_fee:e.target.value})} placeholder="e.g. 55000" /></div>
+                  <div className="space-y-1"><Label htmlFor="edit-discount">Discount (₹)</Label><Input id="edit-discount" type="number" min="0" value={editStudent.discount} onChange={e=>setEditStudent({...editStudent,discount:e.target.value})} placeholder="0" /></div>
                 </div>
-                <p className="text-sm bg-muted rounded p-2">Net payable: <b>₹{(Number(editStudent.total_fee||0)-Number(editStudent.discount||0)).toLocaleString("en-IN")}</b></p>
+                <p className="text-sm rounded-lg bg-muted p-3">Net payable: <b>₹{(Number(editStudent.total_fee||0)-Number(editStudent.discount||0)).toLocaleString("en-IN")}</b></p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="edit-parent">Parent Name (Optional)</Label>
