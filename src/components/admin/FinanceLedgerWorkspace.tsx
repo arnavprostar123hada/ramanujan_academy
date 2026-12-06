@@ -12,7 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { FinanceOwnerBooks } from "@/components/admin/FinanceOwnerBooks";
 import { AcademicYearFeeManagement } from "@/components/admin/AcademicYearFeeManagement";
 
-type Student = { id: string; name: string; class: string; board: string | null; batch: string | null; branch_id: string | null; academic_year: string | null; parent_id?: string | null; parent_name?: string | null; phone?: string | null };
+type Student = { id: string; name: string; class: string; board: string | null; batch: string | null; branch_id: string | null; academic_year: string | null; parent_id?: string | null; parent_name?: string | null; phone?: string | null; email?: string | null };
 type ParentContact = { id: string; name: string | null; phone: string | null; whatsapp_phone: string | null; whatsapp_consent: boolean };
 type Branch = { id: string; name: string };
 type Ledger = { student_id: string; student_name: string; class: string; board: string | null; batch: string | null; branch_id: string | null; academic_year: string | null; fee_account_id: string | null; total_fee: number; scholarship: number; discount: number; net_fee: number; paid: number; pending: number; next_instalment_due_date: string | null; next_instalment_amount: number; enrollment_id?: string | null; course_name?: string | null };
@@ -40,7 +40,8 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
   const [branches, setBranches] = useState<Branch[]>([]);
   const [feeAccountBatches, setFeeAccountBatches] = useState<{ id: string; student_id: string; batch_snapshot: string | null }[]>([]);
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
-  const [studentDraft, setStudentDraft] = useState({ class_name: "", board: "", batch: "", branch_id: "", total_fee: "", scholarship: "0", discount: "0", next_due_date: "", fee_structure_id: "" });
+  const [studentDraft, setStudentDraft] = useState({ class_name: "", board: "", batch: "", branch_id: "", total_fee: "", scholarship: "0", discount: "0", next_due_date: "", fee_structure_id: "", course_name: "", subjects: [] as string[] });
+  const [subjectOptions, setSubjectOptions] = useState(["Mathematics","Science","English","Social Science","Physics","Chemistry","Biology","Computer Science","Information Technology","Hindi","Marathi","Sanskrit","Economics","Accountancy","Business Studies"]);
   const [ledger, setLedger] = useState<Ledger[]>([]);
   const [structures, setStructures] = useState<FeeStructure[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -64,7 +65,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
   const load = useCallback(async () => {
     setLoading(true);
     const [s, l, fs, p, e, i, ins, ob, assetRows, liabilityRows, liabilityTxnRows, branchRows, feeAccountRows] = await Promise.all([
-      supabase.from("students").select("id,name,class,board,batch,branch_id,academic_year,parent_id,parent_name,phone").eq("status", "active").order("name"),
+      supabase.from("students").select("id,name,email,class,board,batch,branch_id,academic_year,parent_id,parent_name,phone").eq("status", "active").order("name"),
       (supabase as any).from("finance_student_ledger").select("*").order("student_name"),
       supabase.from("fee_structures").select("id,class,board,course_name,fee_amount,academic_year").eq("is_active", true).order("class"),
       supabase.from("fee_payments").select("id,amount,payment_date,fee_account_id").order("payment_date").order("id"),
@@ -247,19 +248,23 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
     setSaving(false);
   };
 
-  const beginStudentEdit = (row: Ledger) => {
+  const beginStudentEdit = async (row: Ledger) => {
     setEditingStudentId(row.student_id);
     setStudentDraft({
-      class_name: row.class || "",
-      board: row.board || "",
-      batch: row.batch || "",
-      branch_id: row.branch_id || "",
-      total_fee: row.fee_account_id ? String(row.total_fee ?? 0) : "",
-      scholarship: String(row.scholarship ?? 0),
-      discount: String(row.discount ?? 0),
-      next_due_date: row.next_instalment_due_date || "",
-      fee_structure_id: "",
+      class_name: row.class || "", board: row.board || "", batch: row.batch || "",
+      branch_id: row.branch_id || "", total_fee: row.fee_account_id ? String(row.total_fee ?? 0) : "",
+      scholarship: String(row.scholarship ?? 0), discount: String(row.discount ?? 0),
+      next_due_date: row.next_instalment_due_date || "", fee_structure_id: "",
+      course_name: row.course_name || "", subjects: [],
     });
+    const result = await (supabase as any).from("student_subjects").select("subject,is_enrolled").eq("student_id",row.student_id);
+    if (result.error) {
+      toast({ title:"Could not load student subjects",description:result.error.message,variant:"destructive" });
+      return;
+    }
+    const all = [...new Set((result.data||[]).map((x:any)=>String(x.subject||"").trim()).filter(Boolean))];
+    setSubjectOptions(current=>[...new Set([...current,...all])].sort());
+    setStudentDraft(current=>({...current,subjects:[...new Set((result.data||[]).filter((x:any)=>x.is_enrolled!==false).map((x:any)=>String(x.subject||"").trim()).filter(Boolean))]}));
   };
 
   const saveStudentLedger = async (row: Ledger) => {
@@ -312,6 +317,33 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
       }
       accountId = (applied.data as any)?.fee_account_id || null;
     }
+    const profile = students.find(s=>s.id===row.student_id);
+    if (!profile) {
+      toast({ title:"Student profile not loaded",description:"Refresh the finance workspace and try again.",variant:"destructive" });
+      setSaving(false);
+      return;
+    }
+    const courseUpdate = await (supabase as any).rpc("update_student_profile_course_subjects", {
+      p_student_id: row.student_id,
+      p_name: profile.name,
+      p_email: profile.email || null,
+      p_phone: profile.phone || "",
+      p_class: studentDraft.class_name,
+      p_batch: studentDraft.batch || null,
+      p_board: studentDraft.board || null,
+      p_parent_name: profile.parent_name || null,
+      p_total_fee: accountId && row.fee_account_id ? Number(studentDraft.total_fee) : null,
+      p_discount: accountId && row.fee_account_id ? Number(studentDraft.discount || 0) : 0,
+      p_course_name: studentDraft.course_name || null,
+      p_subjects: studentDraft.subjects,
+      p_reason: "Updated from Owner Finance Student Ledger",
+    });
+    if (courseUpdate.error) {
+      toast({ title:"Course or subjects not saved",description:courseUpdate.error.message,variant:"destructive" });
+      setSaving(false);
+      await load();
+      return;
+    }
     if (studentDraft.next_due_date && accountId && studentDraft.next_due_date !== row.next_instalment_due_date) {
       const due = await (supabase as any).rpc("update_student_next_due_date", {
         p_fee_account_id: accountId,
@@ -363,6 +395,8 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
               {field("Batch",studentDraft.batch,v=>setStudentDraft(f=>({...f,batch:v})))}
               {selectField("Branch",studentDraft.branch_id,v=>setStudentDraft(f=>({...f,branch_id:v})),branches.map(b=>({value:b.id,label:b.name})),"Select branch")}
               {row.fee_account_id ? <>{field("Total fee (₹)",studentDraft.total_fee,v=>setStudentDraft(f=>({...f,total_fee:v})),"number")}{field("Scholarship (₹)",studentDraft.scholarship,v=>setStudentDraft(f=>({...f,scholarship:v})),"number")}{field("Discount (₹)",studentDraft.discount,v=>setStudentDraft(f=>({...f,discount:v})),"number")}</> : <div className="space-y-1 sm:col-span-2"><Label>Fee structure (required to set fee)</Label><NativeSelect value={studentDraft.fee_structure_id} onValueChange={v=>setStudentDraft(f=>({...f,fee_structure_id:v}))} options={options.map(fs=>({value:fs.id,label:fs.course_name+" — "+fmt(fs.fee_amount)}))} placeholder="Select matching course fee structure" /><p className="text-xs text-muted-foreground">{options.length ? "Only active structures matching class, board and academic year are shown." : "No matching active fee structure. Check the student's class, board, academic year and fee setup."}</p></div>}
+              <div className="space-y-1 sm:col-span-2"><Label>Course</Label><NativeSelect value={studentDraft.course_name} onValueChange={v=>setStudentDraft(f=>({...f,course_name:v}))} options={[...new Set([...structures.map(fs=>fs.course_name),studentDraft.course_name].filter(Boolean))].sort().map(v=>({value:v,label:v}))} placeholder="Select course" /></div>
+              <div className="space-y-2 sm:col-span-2 xl:col-span-3"><Label>Subjects enrolled</Label><div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{subjectOptions.map(subject=><label key={subject} className="flex items-center gap-2 rounded-lg border bg-background p-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-primary" checked={studentDraft.subjects.includes(subject)} onChange={e=>setStudentDraft(f=>({...f,subjects:e.target.checked?[...f.subjects,subject]:f.subjects.filter(s=>s!==subject)}))}/><span>{subject}</span></label>)}</div></div>
               {field("Next instalment due date",studentDraft.next_due_date,v=>setStudentDraft(f=>({...f,next_due_date:v})),"date")}
               <div className="sm:col-span-2 xl:col-span-3 flex flex-wrap gap-2 pt-2">
                 <Button type="button" onClick={()=>void saveStudentLedger(row)} disabled={saving}><Save className="mr-2 h-4 w-4" />{saving?"Saving…":"Save changes"}</Button>
