@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays, CheckCircle2, FileText, Plus, Printer, RefreshCw, Search, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -42,9 +42,9 @@ function printReceipt(receipt: Receipt) {
   const rows = [
     ["Student", receipt.student_name],
     ["Academic year", receipt.academic_year],
-    ["Class / Board", \`Class \${receipt.class} / \${receipt.board || "—"}\`],
+    ["Class / Board", `Class ${receipt.class} / ${receipt.board || "—"}`],
     ["Branch", receipt.branch_name || "—"],
-    ["Batch / Course", \`\${receipt.batch || "—"} / \${receipt.course_name || "—"}\`],
+    ["Batch / Course", `${receipt.batch || "—"} / ${receipt.course_name || "—"}`],
     ["Fee head", receipt.fee_type || "Tuition Fee"],
     ["Payment date", receipt.payment_date],
     ["Payment mode", receipt.payment_mode || "—"],
@@ -58,7 +58,7 @@ function printReceipt(receipt: Receipt) {
     ["Outstanding after payment", money(receipt.outstanding_after_payment)],
     ["Next instalment due", receipt.next_installment_due_date || "Not scheduled"],
   ];
-  win.document.write(\`<!doctype html><html><head><title>Fee Receipt \${escapeHtml(receipt.receipt_number)}</title><style>
+  win.document.write(`<!doctype html><html><head><title>Fee Receipt ${escapeHtml(receipt.receipt_number)}</title><style>
     body{font-family:Arial,sans-serif;color:#172033;margin:28px}.sheet{max-width:760px;margin:auto;border:1px solid #ccd3df;padding:28px}
     header{display:flex;align-items:center;gap:18px;border-bottom:2px solid #1e3a8a;padding-bottom:18px}header img{width:82px;height:82px;object-fit:contain}
     h1{font-size:23px;margin:0 0 5px;color:#1e3a8a}p{margin:3px 0;color:#596579}.receipt{display:flex;justify-content:space-between;margin:20px 0;font-weight:bold}
@@ -67,12 +67,12 @@ function printReceipt(receipt: Receipt) {
     footer{margin-top:20px;border-top:1px solid #e5e9f0;padding-top:12px;color:#647084;font-size:12px}
     @media print{body{margin:0}.sheet{border:0}}
   </style></head><body><main class="sheet">
-    <header><img src="\${logo}" alt="Ramanujan Academy"><div><h1>RAMANUJAN ACADEMY</h1><p>Simplifying Your Academic Preparations</p><p>Official Fee Payment Receipt</p></div></header>
-    <div class="receipt"><span>Receipt No: \${escapeHtml(receipt.receipt_number)}</span><span class="amount">\${money(receipt.amount)}</span></div>
-    <table>\${rows.map(([k,v]) => \`<tr><td>\${escapeHtml(k)}</td><td><b>\${escapeHtml(v)}</b></td></tr>\`).join("")}</table>
+    <header><img src="${logo}" alt="Ramanujan Academy"><div><h1>RAMANUJAN ACADEMY</h1><p>Simplifying Your Academic Preparations</p><p>Official Fee Payment Receipt</p></div></header>
+    <div class="receipt"><span>Receipt No: ${escapeHtml(receipt.receipt_number)}</span><span class="amount">${money(receipt.amount)}</span></div>
+    <table>${rows.map(([k,v]) => `<tr><td>${escapeHtml(k)}</td><td><b>${escapeHtml(v)}</b></td></tr>`).join("")}</table>
     <div class="sign"><span>Parent / Depositor Signature</span><span>Authorised Signatory</span></div>
     <footer>Computer-generated receipt. Please retain it for your records. Any correction must be authorised by the Academy.</footer>
-  </main><script>window.onload=()=>setTimeout(()=>window.print(),250)</script></body></html>\`);
+  </main><script>window.onload=()=>setTimeout(()=>window.print(),250)</script></body></html>`);
   win.document.close();
 }
 
@@ -97,7 +97,7 @@ export function AcademicYearFeeManagement() {
     batch: "", course_name: "General", admission_date: today(), status: "active",
   });
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     const [s, b, fs, l] = await Promise.all([
       supabase.from("students").select("id,name,class,board,batch,branch_id,academic_year,admission_date,status").order("name"),
@@ -115,9 +115,9 @@ export function AcademicYearFeeManagement() {
     setStructures((fs.data as FeeStructure[]) || []);
     setLedger((l.data as Enrollment[]) || []);
     setLoading(false);
-  };
+  }, [toast]);
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [load]);
 
   const years = useMemo(() => uniqueAcademicYears([
     ...ledger.map(r => r.academic_year), ...students.map(s => s.academic_year),
@@ -182,7 +182,7 @@ export function AcademicYearFeeManagement() {
     });
     if (error) toast({ title: "Fee structure not applied", description: error.message, variant: "destructive" });
     else {
-      toast({ title: "Fee account ready", description: \`Net payable: \${money(data?.net_fee)}\` });
+      toast({ title: "Fee account ready", description: `Net payable: ${money(data?.net_fee)}` });
       setFeeStructureId("");
       await load();
       if (data?.fee_account_id) await loadReceiptsForSelected(data.fee_account_id);
@@ -227,9 +227,9 @@ export function AcademicYearFeeManagement() {
         }
       } else {
         receiptWindow?.close();
-        toast({ title: "Payment saved", description: \`Receipt \${data.receipt_number} saved; use receipt history to reprint.\` });
+        toast({ title: "Payment saved", description: `Receipt ${data.receipt_number} saved; use receipt history to reprint.` });
       }
-      toast({ title: "Payment recorded", description: \`Receipt \${data.receipt_number} created. Parent notification is queued for approval only.\` });
+      toast({ title: "Payment recorded", description: `Receipt ${data.receipt_number} created. Parent notification is queued for approval only.` });
       setPayment(f => ({ ...f, amount: "", reference_number: "", notes: "" }));
       await load();
       await loadReceiptsForSelected();
@@ -255,7 +255,7 @@ export function AcademicYearFeeManagement() {
   return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h3 className="text-xl font-bold">Academic Year Fee Management</h3><p className="text-sm text-muted-foreground">Separate enrolments, fee accounts, instalments and receipts for each academic year.</p></div>
-      <Button variant="outline" onClick={() => void load()} disabled={loading}><RefreshCw className={\`mr-2 h-4 w-4 \${loading ? "animate-spin" : ""}\`} />Refresh</Button>
+      <Button variant="outline" onClick={() => void load()} disabled={loading}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />Refresh</Button>
     </div>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Net fee billed · selected year</p><p className="mt-1 text-2xl font-bold">{money(totals.net)}</p></CardContent></Card>
@@ -283,7 +283,7 @@ export function AcademicYearFeeManagement() {
     <Card><CardHeader><CardTitle>Year-wise student fee ledger</CardTitle></CardHeader><CardContent>
       {loading ? <p className="py-8 text-center text-muted-foreground">Loading fee ledger…</p> : filtered.length === 0 ? <p className="py-8 text-center text-muted-foreground">No enrolments found for {year}. Create an enrolment or change the filters.</p> :
       <div className="overflow-auto"><table className="w-full min-w-[900px] text-sm"><thead><tr className="border-b text-left"><th className="p-2">Student</th><th className="p-2">Branch / Batch</th><th className="p-2">Course</th><th className="p-2">Total fee</th><th className="p-2">Scholarship</th><th className="p-2">Discount</th><th className="p-2">Net payable</th><th className="p-2">Paid</th><th className="p-2">Outstanding</th><th className="p-2">Next due</th><th className="p-2">Action</th></tr></thead>
-      <tbody>{filtered.map(row => <tr key={row.enrollment_id} className={\`border-b \${selectedId === row.enrollment_id ? "bg-muted/40" : ""}\`}><td className="p-2 font-medium">{row.student_name}<div className="text-xs text-muted-foreground">Class {row.class} · {row.board || "—"}</div></td><td className="p-2">{row.branch_name || "—"}<div className="text-xs text-muted-foreground">{row.batch || "—"}</div></td><td className="p-2">{row.course_name}</td><td className="p-2">{money(row.total_fee)}</td><td className="p-2">{money(row.scholarship)}</td><td className="p-2">{money(row.discount)}</td><td className="p-2 font-semibold">{row.fee_account_id ? money(row.net_fee) : "Fee not set"}</td><td className="p-2">{money(row.paid)}</td><td className="p-2 font-semibold">{money(row.outstanding)}</td><td className="p-2 whitespace-nowrap">{row.next_installment_due_date || "Not scheduled"}<div className="text-xs text-muted-foreground">{row.next_installment_due_date ? money(row.next_installment_amount) : ""}</div></td><td className="p-2"><Button size="sm" variant="outline" onClick={() => { setSelectedId(row.enrollment_id); setFeeStructureId(""); void loadReceiptsForSelected(row.fee_account_id || undefined); }}>Manage</Button></td></tr>)}</tbody></table></div>}
+      <tbody>{filtered.map(row => <tr key={row.enrollment_id} className={`border-b ${selectedId === row.enrollment_id ? "bg-muted/40" : ""}`}><td className="p-2 font-medium">{row.student_name}<div className="text-xs text-muted-foreground">Class {row.class} · {row.board || "—"}</div></td><td className="p-2">{row.branch_name || "—"}<div className="text-xs text-muted-foreground">{row.batch || "—"}</div></td><td className="p-2">{row.course_name}</td><td className="p-2">{money(row.total_fee)}</td><td className="p-2">{money(row.scholarship)}</td><td className="p-2">{money(row.discount)}</td><td className="p-2 font-semibold">{row.fee_account_id ? money(row.net_fee) : "Fee not set"}</td><td className="p-2">{money(row.paid)}</td><td className="p-2 font-semibold">{money(row.outstanding)}</td><td className="p-2 whitespace-nowrap">{row.next_installment_due_date || "Not scheduled"}<div className="text-xs text-muted-foreground">{row.next_installment_due_date ? money(row.next_installment_amount) : ""}</div></td><td className="p-2"><Button size="sm" variant="outline" onClick={() => { setSelectedId(row.enrollment_id); setFeeStructureId(""); void loadReceiptsForSelected(row.fee_account_id || undefined); }}>Manage</Button></td></tr>)}</tbody></table></div>}
     </CardContent></Card>
     {selected && <Card><CardHeader><CardTitle>Manage fees · {selected.student_name} · {selected.academic_year}</CardTitle><p className="text-sm text-muted-foreground">Class {selected.class} · {selected.board || "—"} · {selected.branch_name || "—"} · {selected.batch || "—"} · {selected.course_name}</p></CardHeader>
       <CardContent className="space-y-5">
@@ -312,8 +312,8 @@ export function AcademicYearFeeManagement() {
 function printReceiptIntoWindow(win: Window, receipt: Receipt) {
   const rows: Array<[string, string]> = [
     ["Student", receipt.student_name], ["Academic year", receipt.academic_year],
-    ["Class / Board", \`Class \${receipt.class} / \${receipt.board || "—"}\`],
-    ["Branch", receipt.branch_name || "—"], ["Batch / Course", \`\${receipt.batch || "—"} / \${receipt.course_name || "—"}\`],
+    ["Class / Board", `Class ${receipt.class} / ${receipt.board || "—"}`],
+    ["Branch", receipt.branch_name || "—"], ["Batch / Course", `${receipt.batch || "—"} / ${receipt.course_name || "—"}`],
     ["Fee head", receipt.fee_type || "Tuition Fee"], ["Payment date", receipt.payment_date],
     ["Payment mode", receipt.payment_mode || "—"], ["Reference", receipt.reference_number || "—"],
     ["Total fee", money(receipt.total_fee)], ["Scholarship", money(receipt.scholarship)],
@@ -323,6 +323,6 @@ function printReceiptIntoWindow(win: Window, receipt: Receipt) {
     ["Next instalment due", receipt.next_installment_due_date || "Not scheduled"],
   ];
   win.document.open();
-  win.document.write(\`<!doctype html><html><head><title>Fee Receipt \${escapeHtml(receipt.receipt_number)}</title><style>body{font-family:Arial;margin:28px;color:#172033}.sheet{max-width:760px;margin:auto;border:1px solid #ccd3df;padding:28px}header{display:flex;gap:18px;border-bottom:2px solid #1e3a8a;padding-bottom:18px}header img{width:82px}h1{color:#1e3a8a;font-size:23px}table{width:100%;border-collapse:collapse}td{padding:9px;border-bottom:1px solid #e5e9f0}td:first-child{width:42%;color:#647084}.sign{display:flex;justify-content:space-between;margin-top:55px}.sign span{border-top:1px solid #7c8798;padding-top:8px;width:220px;text-align:center}@media print{body{margin:0}.sheet{border:0}}</style></head><body><main class="sheet"><header><img src="\${logo}" alt="Ramanujan Academy"><div><h1>RAMANUJAN ACADEMY</h1><p>Simplifying Your Academic Preparations</p><p>Official Fee Payment Receipt</p></div></header><p><b>Receipt No: \${escapeHtml(receipt.receipt_number)}</b></p><table>\${rows.map(([k,v]) => \`<tr><td>\${escapeHtml(k)}</td><td><b>\${escapeHtml(v)}</b></td></tr>\`).join("")}</table><div class="sign"><span>Parent / Depositor Signature</span><span>Authorised Signatory</span></div></main><script>window.onload=()=>setTimeout(()=>window.print(),250)</script></body></html>\`);
+  win.document.write(`<!doctype html><html><head><title>Fee Receipt ${escapeHtml(receipt.receipt_number)}</title><style>body{font-family:Arial;margin:28px;color:#172033}.sheet{max-width:760px;margin:auto;border:1px solid #ccd3df;padding:28px}header{display:flex;gap:18px;border-bottom:2px solid #1e3a8a;padding-bottom:18px}header img{width:82px}h1{color:#1e3a8a;font-size:23px}table{width:100%;border-collapse:collapse}td{padding:9px;border-bottom:1px solid #e5e9f0}td:first-child{width:42%;color:#647084}.sign{display:flex;justify-content:space-between;margin-top:55px}.sign span{border-top:1px solid #7c8798;padding-top:8px;width:220px;text-align:center}@media print{body{margin:0}.sheet{border:0}}</style></head><body><main class="sheet"><header><img src="${logo}" alt="Ramanujan Academy"><div><h1>RAMANUJAN ACADEMY</h1><p>Simplifying Your Academic Preparations</p><p>Official Fee Payment Receipt</p></div></header><p><b>Receipt No: ${escapeHtml(receipt.receipt_number)}</b></p><table>${rows.map(([k,v]) => `<tr><td>${escapeHtml(k)}</td><td><b>${escapeHtml(v)}</b></td></tr>`).join("")}</table><div class="sign"><span>Parent / Depositor Signature</span><span>Authorised Signatory</span></div></main><script>window.onload=()=>setTimeout(()=>window.print(),250)</script></body></html>`);
   win.document.close();
 }
