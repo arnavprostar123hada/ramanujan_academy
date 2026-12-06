@@ -171,7 +171,7 @@ export function AcademicYearFeeManagement() {
     })();
     return () => { active = false; };
   }, [selectedStudent?.parent_id, toast]);
-  const matchingStructures = structures.filter(fs => selected && fs.academic_year === selected.academic_year && fs.class === selected.class && (fs.board.trim().toUpperCase() === "ANY" || fs.board.trim().toUpperCase() === (selected.board || "").trim().toUpperCase()));
+  const matchingStructures = structures.filter(fs => selected && fs.academic_year.trim() === selected.academic_year.trim() && fs.class.trim().toLowerCase() === selected.class.trim().toLowerCase() && (fs.board.trim().toUpperCase() === "ANY" || fs.board.trim().toUpperCase() === (selected.board || "").trim().toUpperCase()));
   const totals = filtered.reduce((acc, row) => ({
     net: acc.net + Number(row.net_fee || 0),
     paid: acc.paid + Number(row.paid || 0),
