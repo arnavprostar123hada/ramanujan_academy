@@ -23,4 +23,12 @@ describe("academic year finance scoping", () => {
   it("ignores null and blank academic-year values", () => {
     expect(uniqueAcademicYears([null, undefined, "", "   ", "2026-27"])).toEqual(["2026-27"]);
   });
+
+  it("does not treat an unassigned branch as a specific branch", () => {
+    expect(matchesAcademicYearScope(
+      { academic_year: "2026-27", branch_id: null },
+      "2026-27",
+      "branch-a",
+    )).toBe(false);
+  });
 });
