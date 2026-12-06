@@ -157,7 +157,7 @@ export function AcademicYearFeeManagement() {
     })();
     return () => { active = false; };
   }, [selectedStudent?.parent_id, toast]);
-  const matchingStructures = structures.filter(fs => selected && fs.academic_year === selected.academic_year && fs.class === selected.class && (fs.board === "Any" || fs.board === selected.board) && fs.course_name === selected.course_name);
+  const matchingStructures = structures.filter(fs => selected && fs.academic_year === selected.academic_year && fs.class === selected.class && (fs.board === "Any" || fs.board === selected.board));
   const totals = filtered.reduce((acc, row) => ({
     net: acc.net + Number(row.net_fee || 0),
     paid: acc.paid + Number(row.paid || 0),
@@ -203,7 +203,7 @@ export function AcademicYearFeeManagement() {
       return;
     }
     setSaving(true);
-    const { data, error } = await (supabase as any).rpc("apply_enrollment_fee_structure", {
+    const { data, error } = await (supabase as any).rpc("apply_enrollment_fee_structure_selected", {
       p_enrollment_id: selected.enrollment_id, p_fee_structure_id: feeStructureId,
       p_reason: "Applied from Academic Year Fee Management",
     });
@@ -334,7 +334,7 @@ export function AcademicYearFeeManagement() {
     </CardContent></Card>
     {selected && <Card><CardHeader><CardTitle>Manage fees · {selected.student_name} · {selected.academic_year}</CardTitle><p className="text-sm text-muted-foreground">Class {selected.class} · {selected.board || "—"} · {selected.branch_name || "—"} · {selected.batch || "—"} · {selected.course_name}</p></CardHeader>
       <CardContent className="space-y-5">
-        {(!selected.fee_account_id || !selected.fee_structure_id) && <div className="grid gap-3 sm:grid-cols-[1fr_auto]"><div className="space-y-1"><Label>{selected.fee_account_id ? "Link the matching course fee structure" : "Apply course fee structure"}</Label><NativeSelect value={feeStructureId} onValueChange={setFeeStructureId} options={matchingStructures.map(fs => ({ value: fs.id, label: fs.course_name + " — " + money(fs.fee_amount) }))} placeholder="Choose matching fee structure" /></div><div className="flex items-end"><Button onClick={() => void applyStructure()} disabled={saving || !feeStructureId}>Apply fee structure</Button></div></div>}
+        {(!selected.fee_account_id || !selected.fee_structure_id) && <div className="grid gap-3 sm:grid-cols-[1fr_auto]"><div className="space-y-1"><Label>{selected.fee_account_id ? "Select course & link fee structure" : "Select course fee structure"}</Label><NativeSelect value={feeStructureId} onValueChange={setFeeStructureId} options={matchingStructures.map(fs => ({ value: fs.id, label: fs.course_name + " — " + money(fs.fee_amount) }))} placeholder="Choose matching fee structure" /></div><div className="flex items-end"><Button onClick={() => void applyStructure()} disabled={saving || !feeStructureId}>Apply fee structure</Button></div></div>}
         {selected.fee_account_id && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Total fee</p><b>{money(selected.total_fee)}</b></div><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Net payable</p><b>{money(selected.net_fee)}</b></div><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Paid</p><b>{money(selected.paid)}</b></div><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Outstanding</p><b>{money(selected.outstanding)}</b></div></div>}
         {selected.fee_account_id && <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-3 rounded-lg border p-4"><h4 className="font-semibold flex items-center gap-2"><Wallet className="h-4 w-4" />Record fee payment</h4>
