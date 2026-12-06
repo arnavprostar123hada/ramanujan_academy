@@ -24,6 +24,7 @@ type LiabilityMovementReport = { liability_id:string; transaction_date:string; t
 type Opening = { id: string; cash_balance: number; bank_balance: number; other_current_assets: number; fixed_assets: number; current_liabilities: number; long_term_liabilities: number; capital: number; as_of_date: string };
 
 const today = () => new Date().toISOString().slice(0, 10);
+const dateAfterMonths = (months: number) => { const now = new Date(); const day = now.getDate(); const d = new Date(now.getFullYear(), now.getMonth() + months, 1); const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`; };
 const monthKey = (date: string) => (date || "").slice(0, 7);
 const fmt = (value: unknown) => "₹" + Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const monthLabel = (key: string) => key ? new Date(key + "-01T00:00:00").toLocaleDateString("en-IN", { month: "short", year: "numeric" }) : "—";
@@ -47,7 +48,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
   const [search, setSearch] = useState("");
   const [batchFilter, setBatchFilter] = useState("All");
   const [monthFilter, setMonthFilter] = useState(monthKey(today()));
-  const [plan, setPlan] = useState({ student_id: "", fee_structure_id: "", count: "2", first_due_date: today(), interval: "1" });
+  const [plan, setPlan] = useState({ student_id: "", fee_structure_id: "", count: "none", first_due_date: dateAfterMonths(2), interval: "1" });
   const [expenseForm, setExpenseForm] = useState({ expense_date: today(), category: "Teacher Salary", expense_type: "Operating", cash_paid: "true", fixed_variable: "Fixed", amount: "", vendor_payee: "", description: "", payment_mode: "Bank", cash_bank: "Bank", batch: "", branch_id: "", reference_number: "" });
   const [incomeForm, setIncomeForm] = useState({ income_date: today(), source: "", category: "Other Income", amount: "", description: "", payment_mode: "Bank", cash_bank: "Bank", batch: "", reference_number: "" });
   const [openingForm, setOpeningForm] = useState({ as_of_date: today(), cash_balance: "0", bank_balance: "0", other_current_assets: "0", fixed_assets: "0", current_liabilities: "0", long_term_liabilities: "0", capital: "0", notes: "Opening balances entered from verified records" });
@@ -183,7 +184,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
   const moneyInput = (value: string) => Number(value || 0);
 
   const createSchedule = async () => {
-    if (!plan.student_id || !plan.count || !plan.first_due_date) {
+    if (!plan.student_id || !plan.count || (plan.count !== "none" && !plan.first_due_date)) {
       toast({ title: "Complete the instalment plan", description: "Choose a student, number of instalments and first due date.", variant: "destructive" }); return;
     }
     setSaving(true);
@@ -199,9 +200,15 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
       accountId = refreshed.data?.id || null;
     }
     if (!accountId) { toast({ title: "Fee account missing", description: "Refresh and try again.", variant: "destructive" }); setSaving(false); return; }
-    const result = await (supabase as any).rpc("create_fee_installment_schedule", { p_fee_account_id: accountId, p_installment_count: Number(plan.count), p_first_due_date: plan.first_due_date, p_interval_months: Number(plan.interval) });
-    if (result.error) toast({ title: "Schedule not created", description: result.error.message, variant: "destructive" });
-    else { toast({ title: "Instalment plan created", description: `${plan.count} instalments scheduled.` }); setPlan(f => ({ ...f, fee_structure_id: "" })); await load(); }
+    if (plan.count === "none") {
+      toast({ title: "Full-payment setup saved", description: "No instalment schedule was created. The student can pay the fee in one or more unscheduled payments." });
+      setPlan(f => ({ ...f, fee_structure_id: "" }));
+      await load();
+    } else {
+      const result = await (supabase as any).rpc("create_fee_installment_schedule", { p_fee_account_id: accountId, p_installment_count: Number(plan.count), p_first_due_date: plan.first_due_date, p_interval_months: Number(plan.interval) });
+      if (result.error) toast({ title: "Schedule not created", description: result.error.message, variant: "destructive" });
+      else { toast({ title: "Instalment plan created", description: `${plan.count} instalments scheduled.` }); setPlan(f => ({ ...f, fee_structure_id: "" })); await load(); }
+    }
     setSaving(false);
   };
 
@@ -246,13 +253,13 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
       <TabsList className="flex h-auto flex-wrap"><TabsTrigger value="academic-years">Academic Year Fees</TabsTrigger><TabsTrigger value="students">Student Ledger</TabsTrigger><TabsTrigger value="instalments">Instalment Plans</TabsTrigger>{isOwner && <><TabsTrigger value="expenses">Expenses</TabsTrigger><TabsTrigger value="income">Other Income</TabsTrigger><TabsTrigger value="reports">Reports</TabsTrigger><TabsTrigger value="balance">Balance Sheet</TabsTrigger><TabsTrigger value="ownerbooks">Assets, Liabilities & Import</TabsTrigger></>}</TabsList>
       <TabsContent value="academic-years"><AcademicYearFeeManagement /></TabsContent>
       <TabsContent value="students" className="space-y-3"><Card><CardHeader><CardTitle>Every student's fee position</CardTitle><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input className="pl-9" placeholder="Search student, class, board or batch" value={search} onChange={e=>setSearch(e.target.value)} /></div></CardHeader><CardContent><div className="overflow-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="p-2">Student</th><th className="p-2">Batch</th><th className="p-2">Net fee</th><th className="p-2">Paid</th><th className="p-2">Pending</th><th className="p-2">Next due</th><th className="p-2">Due amount</th></tr></thead><tbody>{ledgerFiltered.map(r=><tr key={r.student_id} className="border-b"><td className="p-2 font-medium">{r.student_name}<div className="text-xs text-muted-foreground">Class {r.class} {r.board || ""}</div></td><td className="p-2">{r.batch || "Unassigned"}</td><td className="p-2">{r.fee_account_id ? fmt(r.net_fee) : "Fee not set"}</td><td className="p-2">{r.fee_account_id ? fmt(r.paid) : "—"}</td><td className="p-2 font-semibold">{r.fee_account_id ? fmt(r.pending) : "—"}</td><td className="p-2 whitespace-nowrap">{r.next_instalment_due_date || "Not scheduled"}</td><td className="p-2">{r.next_instalment_due_date ? fmt(r.next_instalment_amount) : "—"}</td></tr>)}</tbody></table></div><p className="mt-3 text-xs text-muted-foreground">Students without a fee account show ₹0 until the correct fee structure is applied. Do not treat an unset fee as a zero-fee admission.</p></CardContent></Card></TabsContent>
-      <TabsContent value="instalments" className="space-y-3"><Card><CardHeader><CardTitle>Create a student's instalment plan</CardTitle><p className="text-sm text-muted-foreground">Equal monthly/quarterly instalments are created from the student's net fee. The final instalment adjusts for rounding.</p></CardHeader><CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <TabsContent value="instalments" className="space-y-3"><Card><CardHeader><CardTitle>Set up a student's fee payment plan</CardTitle><p className="text-sm text-muted-foreground">Instalments are optional. Choose full payment with no schedule, or create 2, 3 or 4 instalments. The default first due date is two months from today and can be changed before saving.</p></CardHeader><CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {selectField("Student",plan.student_id,v=>setPlan(f=>({...f,student_id:v,fee_structure_id:""})),students.map(s=>({value:s.id,label:`${s.name} — Class ${s.class} — ${s.batch || "No batch"}`} )),"Select student")}
         {(!ledger.find(r=>r.student_id===plan.student_id)?.fee_account_id || Number(ledger.find(r=>r.student_id===plan.student_id)?.net_fee || 0) <= 0) && selectField("Course fee structure",plan.fee_structure_id,v=>setPlan(f=>({...f,fee_structure_id:v})),matchingStructures.map(f=>({value:f.id,label:`${f.course_name} — ${fmt(f.fee_amount)}`})),"Select fee structure")}
-        {selectField("Number of instalments",plan.count,v=>setPlan(f=>({...f,count:v})),[2,3,4,5,6,8,10,12].map(n=>({value:String(n),label:String(n)})))}
-        {field("First instalment due date",plan.first_due_date,v=>setPlan(f=>({...f,first_due_date:v})),"date")}
-        {selectField("Interval",plan.interval,v=>setPlan(f=>({...f,interval:v})),[{value:"1",label:"Every month"},{value:"2",label:"Every 2 months"},{value:"3",label:"Every 3 months"}])}
-        <div className="flex items-end"><Button className="w-full" onClick={()=>void createSchedule()} disabled={saving}><CalendarClock className="mr-2 h-4 w-4"/>{saving?"Saving…":"Create instalment schedule"}</Button></div>
+        {selectField("Payment plan",plan.count,v=>setPlan(f=>({...f,count:v})),[{value:"none",label:"No instalment — full payment"},{value:"2",label:"2 instalments"},{value:"3",label:"3 instalments"},{value:"4",label:"4 instalments"}])}
+        {plan.count !== "none" && field("First instalment due date",plan.first_due_date,v=>setPlan(f=>({...f,first_due_date:v})),"date")}
+        {plan.count !== "none" && selectField("Interval between instalments",plan.interval,v=>setPlan(f=>({...f,interval:v})),[{value:"1",label:"Every month"},{value:"2",label:"Every 2 months"},{value:"3",label:"Every 3 months"}])}
+        <div className="flex items-end"><Button className="w-full" onClick={()=>void createSchedule()} disabled={saving}><CalendarClock className="mr-2 h-4 w-4"/>{saving?"Saving…":plan.count === "none" ? "Save full-payment setup" : "Create instalment schedule"}</Button></div>
       </CardContent></Card><Card><CardHeader><CardTitle>Upcoming and overdue instalments</CardTitle></CardHeader><CardContent><div className="overflow-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="p-2">Due date</th><th className="p-2">Student</th><th className="p-2">Batch</th><th className="p-2">Instalment</th><th className="p-2">Paid</th><th className="p-2">Pending</th><th className="p-2">Status</th></tr></thead><tbody>{instalments.filter(i=>i.paid_amount<i.amount).sort((a,b)=>a.due_date.localeCompare(b.due_date)).map(i=>{const s=accountStudent.get(i.fee_account_id);return <tr key={i.id} className="border-b"><td className="p-2 whitespace-nowrap">{i.due_date}</td><td className="p-2">{s?.student_name || "Student"}</td><td className="p-2">{s?.batch || "—"}</td><td className="p-2">{fmt(i.amount)}</td><td className="p-2">{fmt(i.paid_amount)}</td><td className="p-2 font-semibold">{fmt(Number(i.amount)-Number(i.paid_amount))}</td><td className="p-2">{i.due_date<today()?"Overdue":i.status==="partial"?"Part paid":"Due"}</td></tr>})}</tbody></table></div></CardContent></Card></TabsContent>
       {isOwner && <TabsContent value="expenses"><Card><CardHeader><CardTitle>Record every expense</CardTitle></CardHeader><CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {field("Expense date",expenseForm.expense_date,v=>setExpenseForm(f=>({...f,expense_date:v})),"date")}
