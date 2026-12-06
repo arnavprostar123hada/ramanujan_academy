@@ -243,7 +243,7 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
     const selectedBoard = (selectedFeeStudent.board || feeForm.board || "Any").trim().toLowerCase();
     return structure.academic_year.trim() === studentYear
       && structure.class.trim().toLowerCase() === selectedFeeStudent.class.trim().toLowerCase()
-      && (structure.board.trim().toLowerCase() === "any" || selectedBoard === "any" || structure.board.trim().toLowerCase() === selectedBoard);
+      && (structure.board.trim().toLowerCase() === "any" || structure.board.trim().toLowerCase() === selectedBoard);
   });
 
   const openFeeStructureEditor = (structure?: FeeStructureOption) => {
