@@ -220,7 +220,7 @@ export function AcademicYearFeeManagement() {
     const { error } = await supabase.from("fee_structures").insert({
       academic_year: structureForm.academic_year.trim(),
       class: structureForm.class_name.trim(),
-      board: structureForm.board.trim().toUpperCase(),
+      board: structureForm.board.trim().toUpperCase() === "ANY" ? "Any" : structureForm.board.trim().toUpperCase(),
       course_name: structureForm.course_name.trim(),
       fee_amount: Number(structureForm.fee_amount),
       currency: "INR",
