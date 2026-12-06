@@ -243,6 +243,90 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
     setSaving(false);
   };
 
+  const beginStudentEdit = (row: Ledger) => {
+    setEditingStudentId(row.student_id);
+    setStudentDraft({
+      class_name: row.class || "",
+      board: row.board || "",
+      batch: row.batch || "",
+      branch_id: row.branch_id || "",
+      total_fee: row.fee_account_id ? String(row.total_fee ?? 0) : "",
+      scholarship: String(row.scholarship ?? 0),
+      discount: String(row.discount ?? 0),
+      next_due_date: row.next_instalment_due_date || "",
+      fee_structure_id: "",
+    });
+  };
+
+  const saveStudentLedger = async (row: Ledger) => {
+    if (!studentDraft.class_name.trim()) {
+      toast({ title: "Class is required", variant: "destructive" });
+      return;
+    }
+    const hasAccount = Boolean(row.fee_account_id);
+    const total = hasAccount ? Number(studentDraft.total_fee) : null;
+    const scholarship = hasAccount ? Number(studentDraft.scholarship || 0) : null;
+    const discount = hasAccount ? Number(studentDraft.discount || 0) : null;
+    if (hasAccount && (!Number.isFinite(total) || total! < 0 || scholarship! < 0 || discount! < 0 || scholarship! + discount! > total!)) {
+      toast({ title: "Check fee values", description: "Total fee must be valid and scholarship plus discount cannot exceed it.", variant: "destructive" });
+      return;
+    }
+    if (!hasAccount && !studentDraft.fee_structure_id && studentDraft.next_due_date) {
+      toast({ title: "Apply a fee structure first", description: "A due date cannot be scheduled until this student has a fee account.", variant: "destructive" });
+      return;
+    }
+    setSaving(true);
+    const { error } = await (supabase as any).rpc("update_student_finance_ledger", {
+      p_student_id: row.student_id,
+      p_fee_account_id: row.fee_account_id,
+      p_class: studentDraft.class_name,
+      p_board: studentDraft.board,
+      p_batch: studentDraft.batch,
+      p_branch_id: studentDraft.branch_id || null,
+      p_total_fee: total,
+      p_scholarship: scholarship,
+      p_discount: discount,
+      p_reason: "Edited from Owner Finance Student Ledger",
+    });
+    if (error) {
+      toast({ title: "Student fee details not saved", description: error.message, variant: "destructive" });
+      setSaving(false);
+      return;
+    }
+    let accountId = row.fee_account_id;
+    if (!hasAccount && studentDraft.fee_structure_id) {
+      const applied = await supabase.rpc("apply_student_fee_structure", {
+        p_student_id: row.student_id,
+        p_fee_structure_id: studentDraft.fee_structure_id,
+        p_reason: "Applied from Owner Finance Student Ledger",
+      });
+      if (applied.error) {
+        toast({ title: "Student details saved; fee structure not applied", description: applied.error.message, variant: "destructive" });
+        setSaving(false);
+        await load();
+        return;
+      }
+      accountId = (applied.data as any)?.fee_account_id || null;
+    }
+    if (studentDraft.next_due_date && accountId) {
+      const due = await (supabase as any).rpc("update_student_next_due_date", {
+        p_fee_account_id: accountId,
+        p_due_date: studentDraft.next_due_date,
+        p_reason: "Updated from Owner Finance Student Ledger",
+      });
+      if (due.error) {
+        toast({ title: "Fee details saved; due date not updated", description: due.error.message, variant: "destructive" });
+        setSaving(false);
+        await load();
+        return;
+      }
+    }
+    toast({ title: "Student ledger updated", description: hasAccount || accountId ? "Changes are saved to the database and the fee ledger has been refreshed." : "Academic details are saved. Fee is still unset until the correct course structure is applied." });
+    setEditingStudentId(null);
+    setSaving(false);
+    await load();
+  };
+
   const saveOpening = async () => {
     setSaving(true);
     const values = { as_of_date: openingForm.as_of_date, cash_balance: moneyInput(openingForm.cash_balance), bank_balance: moneyInput(openingForm.bank_balance), other_current_assets: moneyInput(openingForm.other_current_assets), fixed_assets: moneyInput(openingForm.fixed_assets), current_liabilities: moneyInput(openingForm.current_liabilities), long_term_liabilities: moneyInput(openingForm.long_term_liabilities), capital: moneyInput(openingForm.capital), notes: openingForm.notes };
