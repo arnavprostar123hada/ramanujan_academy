@@ -5,7 +5,7 @@ export type AcademicYearScoped = {
 
 export function academicYearForDate(date: Date): string {
   const startYear = date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1;
-  return \`\${startYear}-\${String((startYear + 1) % 100).padStart(2, "0")}\`;
+  return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
 }
 
 export function matchesAcademicYearScope<T extends AcademicYearScoped>(
