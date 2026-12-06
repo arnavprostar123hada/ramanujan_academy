@@ -32,6 +32,9 @@ type Receipt = {
 };
 
 const currentYear = academicYearForDate(new Date());
+const currentStartYear = Number(currentYear.slice(0, 4));
+const previousYear = academicYearForDate(new Date(currentStartYear - 1, 5, 1));
+const nextYear = academicYearForDate(new Date(currentStartYear + 1, 5, 1));
 const today = () => new Date().toISOString().slice(0, 10);
 const money = (value: unknown) => "₹" + Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const escapeHtml = (value: unknown) => String(value ?? "—").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c));
@@ -123,7 +126,7 @@ export function AcademicYearFeeManagement() {
 
   const years = useMemo(() => uniqueAcademicYears([
     ...ledger.map(r => r.academic_year), ...students.map(s => s.academic_year),
-    ...structures.map(s => s.academic_year), currentYear,
+    ...structures.map(s => s.academic_year), previousYear, currentYear, nextYear,
   ]), [ledger, students, structures]);
 
   const filtered = useMemo(() => ledger.filter(row => {
