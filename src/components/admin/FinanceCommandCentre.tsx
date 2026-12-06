@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { IndianRupee, Plus, RefreshCw, Receipt, Wallet, TrendingUp, AlertTriangle } from "lucide-react";
+import { IndianRupee, Plus, RefreshCw, Receipt, Wallet, TrendingUp, AlertTriangle, Pencil, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import logo from "@/assets/logo.jpg";
 import { Button } from "@/components/ui/button";
@@ -147,6 +147,10 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
   const [feeAccountCount, setFeeAccountCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [savingFee, setSavingFee] = useState(false);
+  const [feeStructureEditorOpen, setFeeStructureEditorOpen] = useState(false);
+  const [editingFeeStructureId, setEditingFeeStructureId] = useState<string | null>(null);
+  const [savingStructure, setSavingStructure] = useState(false);
+  const [feeStructureDraft, setFeeStructureDraft] = useState({ class_name: "", board: "Any", academic_year: "2026-27", course_name: "", fee_amount: "", effective_from: new Date().toISOString().slice(0, 10) });
   const [savingExpense, setSavingExpense] = useState(false);
   const [feeForm, setFeeForm] = useState({
     student_id: "",
@@ -159,6 +163,7 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
     reference_number: "",
     notes: "",
     fee_structure_id: "",
+    board: "Any",
   });
   const [expenseForm, setExpenseForm] = useState({
     expense_date: new Date().toISOString().slice(0, 10),
@@ -229,6 +234,60 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
   useEffect(() => {
     void loadFinance();
   }, [isOwner]);
+
+
+  const selectedFeeStudent = students.find((student) => student.id === feeForm.student_id) || null;
+  const matchingFeeStructures = feeStructures.filter((structure) => {
+    if (!selectedFeeStudent) return false;
+    const studentYear = (selectedFeeStudent.academic_year || "2026-27").trim();
+    const selectedBoard = (selectedFeeStudent.board || feeForm.board || "Any").trim().toLowerCase();
+    return structure.academic_year.trim() === studentYear
+      && structure.class.trim().toLowerCase() === selectedFeeStudent.class.trim().toLowerCase()
+      && (structure.board.trim().toLowerCase() === "any" || selectedBoard === "any" || structure.board.trim().toLowerCase() === selectedBoard);
+  });
+
+  const openFeeStructureEditor = (structure?: FeeStructureOption) => {
+    setEditingFeeStructureId(structure?.id || null);
+    setFeeStructureDraft({
+      class_name: structure?.class || selectedFeeStudent?.class || "",
+      board: structure?.board || selectedFeeStudent?.board || feeForm.board || "Any",
+      academic_year: structure?.academic_year || selectedFeeStudent?.academic_year || "2026-27",
+      course_name: structure?.course_name || "",
+      fee_amount: structure ? String(structure.fee_amount) : "",
+      effective_from: new Date().toISOString().slice(0, 10),
+    });
+    setFeeStructureEditorOpen(true);
+  };
+
+  const saveFeeStructure = async () => {
+    if (!feeStructureDraft.class_name.trim() || !feeStructureDraft.academic_year.trim() || !feeStructureDraft.course_name.trim() || Number(feeStructureDraft.fee_amount) <= 0) {
+      toast({ title: "Complete fee structure details", description: "Class, academic year, course name and a positive fee amount are required.", variant: "destructive" });
+      return;
+    }
+    setSavingStructure(true);
+    const payload: Record<string, unknown> = {
+      academic_year: feeStructureDraft.academic_year.trim(),
+      class: feeStructureDraft.class_name.trim(),
+      board: feeStructureDraft.board.trim() || "Any",
+      course_name: feeStructureDraft.course_name.trim(),
+      fee_amount: Number(feeStructureDraft.fee_amount),
+      currency: "INR",
+      effective_from: feeStructureDraft.effective_from,
+      is_active: true,
+      created_by: (await supabase.auth.getUser()).data.user?.id || null,
+    };
+    if (editingFeeStructureId) payload.id = editingFeeStructureId;
+    const { data, error } = await supabase.from("fee_structures").upsert(payload as any, { onConflict: "academic_year,class,board,course_name" }).select("id").single();
+    if (error) {
+      toast({ title: "Fee structure could not be saved", description: error.message, variant: "destructive" });
+    } else {
+      await loadFinance();
+      setFeeForm((current) => ({ ...current, fee_structure_id: data.id, board: feeStructureDraft.board }));
+      setFeeStructureEditorOpen(false);
+      toast({ title: editingFeeStructureId ? "Fee structure updated" : "Fee structure created", description: "The structure is now available in this fee collection form." });
+    }
+    setSavingStructure(false);
+  };
 
   const recordFee = async () => {
     if (!feeForm.student_id || !feeForm.amount || Number(feeForm.amount) <= 0) {
@@ -599,8 +658,15 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
           <Card>
             <CardHeader><CardTitle>Record Fee Collection</CardTitle></CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-2">
-              <div><Label>Student</Label><NativeSelect options={students.map(s => ({ value: s.id, label: `${s.name} — Class ${s.class}` }))} value={feeForm.student_id} onValueChange={(value) => setFeeForm(f => ({ ...f, student_id: value, fee_structure_id: "" }))} placeholder="Select student" /></div>
-              <div><Label>Course / Fee Structure (needed if no fee account exists)</Label><NativeSelect options={feeStructures.filter(fs => { const student = students.find(s => s.id === feeForm.student_id); return !!student && fs.academic_year.trim() === (student.academic_year || "2026-27").trim() && fs.class.trim().toLowerCase() === student.class.trim().toLowerCase() && (fs.board.trim().toLowerCase() === "any" || fs.board.trim().toLowerCase() === (student.board || "").trim().toLowerCase()); }).map(fs => ({ value: fs.id, label: `${fs.course_name} — ₹${Number(fs.fee_amount).toLocaleString("en-IN")}` }))} value={feeForm.fee_structure_id} onValueChange={(value) => setFeeForm(f => ({ ...f, fee_structure_id: value }))} placeholder="Select matching course" disabled={!feeForm.student_id} />{feeForm.student_id && !feeStructures.some(fs => { const student=students.find(s=>s.id===feeForm.student_id); return !!student && fs.academic_year.trim()===(student.academic_year||"2026-27").trim() && fs.class.trim().toLowerCase()===student.class.trim().toLowerCase() && (fs.board.trim().toLowerCase()==="any" || fs.board.trim().toLowerCase()===(student.board||"").trim().toLowerCase()); }) && <p className="mt-1 text-xs text-amber-600">No active course fee structure matches this student. Check class, board and academic year in Fee Structure Setup.</p>}</div>
+              <div><Label>Student</Label><NativeSelect options={students.map(s => ({ value: s.id, label: `${s.name} — Class ${s.class}` }))} value={feeForm.student_id} onValueChange={(value) => { const student = students.find(item => item.id === value); setFeeForm(f => ({ ...f, student_id: value, fee_structure_id: "", board: student?.board || "Any" })); }} placeholder="Select student" /></div>
+              <div className="space-y-2">
+                <Label>Course / Fee Structure</Label>
+                <NativeSelect options={matchingFeeStructures.map(fs => ({ value: fs.id, label: fs.course_name + " — ₹" + Number(fs.fee_amount).toLocaleString("en-IN") }))} value={feeForm.fee_structure_id} onValueChange={(value) => setFeeForm(f => ({ ...f, fee_structure_id: value }))} placeholder={feeForm.student_id ? "Select course / fee structure" : "Select a student first"} disabled={!feeForm.student_id} />
+                {selectedFeeStudent && !selectedFeeStudent.board && <div><Label className="text-xs text-muted-foreground">Student board not recorded — choose a board for fee matching</Label><NativeSelect value={feeForm.board} onValueChange={(value) => setFeeForm(f => ({ ...f, board: value, fee_structure_id: "" }))} options={["Any","CBSE","ICSE","SSC","IGCSE"].map(value => ({ value, label: value }))} /></div>}
+                {feeForm.student_id && matchingFeeStructures.length === 0 && <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><div className="font-semibold">No matching fee structure found</div><p className="mt-1">For {selectedFeeStudent?.name}: Class {selectedFeeStudent?.class} · {selectedFeeStudent?.board || feeForm.board} · {selectedFeeStudent?.academic_year || "2026-27"}. Create the correct course fee here, or refresh existing structures.</p><div className="mt-2 flex flex-wrap gap-2"><Button type="button" size="sm" onClick={() => openFeeStructureEditor()}><Plus className="mr-1 h-4 w-4" />Create fee structure</Button><Button type="button" size="sm" variant="outline" onClick={() => void loadFinance()}><RefreshCw className="mr-1 h-4 w-4" />Refresh structures</Button></div></div>}
+                {feeForm.student_id && matchingFeeStructures.length > 0 && <Button type="button" size="sm" variant="outline" onClick={() => openFeeStructureEditor(matchingFeeStructures.find(fs => fs.id === feeForm.fee_structure_id) || matchingFeeStructures[0])}><Pencil className="mr-1 h-4 w-4" />Change / edit fee structure</Button>}
+                {feeStructureEditorOpen && <div className="space-y-3 rounded-xl border bg-muted/30 p-4"><div className="flex items-center justify-between"><div className="font-semibold">{editingFeeStructureId ? "Edit fee structure" : "Create fee structure"}</div><Button type="button" size="icon" variant="ghost" onClick={() => setFeeStructureEditorOpen(false)}><X className="h-4 w-4" /></Button></div><div className="grid gap-3 sm:grid-cols-2"><div><Label>Academic year</Label><Input value={feeStructureDraft.academic_year} onChange={e => setFeeStructureDraft(d => ({ ...d, academic_year: e.target.value }))} placeholder="2026-27" /></div><div><Label>Class</Label><Input value={feeStructureDraft.class_name} onChange={e => setFeeStructureDraft(d => ({ ...d, class_name: e.target.value }))} placeholder="10th" /></div><div><Label>Board</Label><NativeSelect value={feeStructureDraft.board} onValueChange={value => setFeeStructureDraft(d => ({ ...d, board: value }))} options={["Any","CBSE","ICSE","SSC","IGCSE"].map(value => ({ value, label: value }))} /></div><div><Label>Course name</Label><Input value={feeStructureDraft.course_name} onChange={e => setFeeStructureDraft(d => ({ ...d, course_name: e.target.value }))} placeholder="Foundation / Maths & Science / JEE" /></div><div><Label>Total course fee (₹)</Label><Input type="number" min="1" value={feeStructureDraft.fee_amount} onChange={e => setFeeStructureDraft(d => ({ ...d, fee_amount: e.target.value }))} placeholder="Enter approved fee" /></div><div><Label>Effective from</Label><Input type="date" value={feeStructureDraft.effective_from} onChange={e => setFeeStructureDraft(d => ({ ...d, effective_from: e.target.value }))} /></div></div><div className="flex flex-wrap gap-2"><Button type="button" onClick={() => void saveFeeStructure()} disabled={savingStructure}>{savingStructure ? "Saving…" : "Save fee structure"}</Button><Button type="button" variant="outline" onClick={() => setFeeStructureEditorOpen(false)}>Cancel</Button></div></div>}
+              </div>
               <div><Label>Amount (₹)</Label><Input type="number" min="1" value={feeForm.amount} onChange={(e) => setFeeForm(f => ({ ...f, amount: e.target.value }))} /></div>
               <div><Label>Payment Date</Label><Input type="date" value={feeForm.payment_date} onChange={(e) => setFeeForm(f => ({ ...f, payment_date: e.target.value }))} /></div>
               <div><Label>Next Instalment Due Date (optional)</Label><Input type="date" value={feeForm.next_installment_due_date} onChange={(e) => setFeeForm(f => ({ ...f, next_installment_due_date: e.target.value }))} /></div>
