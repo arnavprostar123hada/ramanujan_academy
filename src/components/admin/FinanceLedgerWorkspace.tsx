@@ -155,7 +155,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
   const netOperating = collections + otherIncome - expenseTotal;
 
   const monthlyRows = months.map(m => {
-    const c = payments.filter(p => monthKey(p.payment_date) === m && (batchFilter === "All" || accountStudent.get(p.fee_account_id)?.batch === batchFilter)).reduce((a,p) => a + Number(p.amount), 0);
+    const c = payments.filter(p => monthKey(p.payment_date) === m && (batchFilter === "All" || accountBatch.get(p.fee_account_id) === batchFilter)).reduce((a,p) => a + Number(p.amount), 0);
     const ei = income.filter(i => monthKey(i.income_date) === m && (batchFilter === "All" || i.batch === batchFilter)).reduce((a,p) => a + Number(p.amount), 0);
     const monthExpenses = expenses.filter(e => monthKey(e.expense_date) === m && (batchFilter === "All" || e.batch === batchFilter));
     const ex = monthExpenses.filter(e => e.cash_paid !== false).reduce((a,e) => a + Number(e.total_amount ?? e.amount), 0);
@@ -170,7 +170,6 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
     const c = payments.filter(p => accountBatch.get(p.fee_account_id) === batch).reduce((a,p) => a + Number(p.amount), 0);
     const batchExpenses = expenses.filter(e => e.batch === batch);
     const ex = batchExpenses.reduce((a,e) => a + Number(e.total_amount ?? e.amount), 0);
-    const cashEx = batchExpenses.filter(e => e.cash_paid !== false).reduce((a,e) => a + Number(e.total_amount ?? e.amount), 0);
     const oi = income.filter(i => i.batch === batch).reduce((a,i) => a + Number(i.amount), 0);
     return { batch, billed, collections: c, pending, expenses: ex, income: oi, net: c + oi - ex };
   });
