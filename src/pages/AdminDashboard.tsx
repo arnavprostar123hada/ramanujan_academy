@@ -1282,7 +1282,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
 
     const [feeResult, subjectResult, enrollmentResult, courseResult] = await Promise.all([
       (supabase as any).from("fee_accounts").select("total_fee,discount,course_name,academic_year").eq("student_id", student.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
-      (supabase as any).from("student_subjects").select("subject").eq("student_id", student.id),
+      (supabase as any).from("student_subjects").select("subject,is_enrolled").eq("student_id", student.id),
       (supabase as any).from("student_enrollments").select("course_name").eq("student_id", student.id).eq("status", "active").order("created_at", { ascending: false }).limit(1).maybeSingle(),
       (supabase as any).from("fee_structures").select("course_name").eq("is_active", true),
     ]);
@@ -1293,8 +1293,9 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
     const currentCourse = feeResult.data?.course_name || enrollmentResult.data?.course_name || "";
     if (currentCourse && !courseNames.includes(currentCourse)) courseNames.unshift(currentCourse);
     setEditCourseOptions(courseNames);
-    const existingSubjects = [...new Set((subjectResult.data || []).map((r: any) => String(r.subject || "").trim()).filter(Boolean))];
-    setEditSubjectOptions([...new Set([...STUDENT_SUBJECT_OPTIONS, ...existingSubjects])].sort());
+    const allExistingSubjects = [...new Set((subjectResult.data || []).map((r: any) => String(r.subject || "").trim()).filter(Boolean))];
+    const existingSubjects = [...new Set((subjectResult.data || []).filter((r: any) => r.is_enrolled !== false).map((r: any) => String(r.subject || "").trim()).filter(Boolean))];
+    setEditSubjectOptions([...new Set([...STUDENT_SUBJECT_OPTIONS, ...allExistingSubjects])].sort());
     setEditStudent(prev => ({
       ...prev,
       total_fee: feeResult.data ? String(feeResult.data.total_fee ?? 0) : "",
