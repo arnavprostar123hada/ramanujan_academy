@@ -100,7 +100,7 @@ export function AcademicYearFeeManagement() {
     academic_year: currentYear, class_name: "", board: "CBSE", course_name: "Full Course",
     fee_amount: "", effective_from: today(), effective_to: "",
   });
-  const [payment, setPayment] = useState({ amount: "", payment_date: today(), payment_mode: "Cash", fee_type: "Tuition Fee", cash_bank: "Cash", reference_number: "", notes: "" });
+  const [payment, setPayment] = useState({ amount: "", payment_date: today(), next_installment_due_date: "", payment_mode: "Cash", fee_type: "Tuition Fee", cash_bank: "Cash", reference_number: "", notes: "" });
   const [plan, setPlan] = useState({ count: "4", first_due_date: today(), interval: "1" });
   const [parentConsent, setParentConsent] = useState(false);
   const [consentSource, setConsentSource] = useState("");
@@ -303,6 +303,14 @@ export function AcademicYearFeeManagement() {
       receiptWindow?.close();
       toast({ title: "Payment not recorded", description: error.message, variant: "destructive" });
     } else {
+      if (payment.next_installment_due_date) {
+        const dueDateUpdate = await supabase.rpc("update_fee_payment_receipt_due_date", {
+          p_payment_id: data.payment_id,
+          p_next_installment_due_date: payment.next_installment_due_date,
+          p_reason: "Next instalment date entered while recording payment in academic-year fee management",
+        });
+        if (dueDateUpdate.error) toast({ title: "Payment saved; due date not saved", description: dueDateUpdate.error.message, variant: "destructive" });
+      }
       const receiptResult = await (supabase as any).from("finance_receipt_register").select("*").eq("payment_id", data.payment_id).maybeSingle();
       if (receiptResult.data) {
         if (receiptWindow) {
@@ -317,7 +325,7 @@ export function AcademicYearFeeManagement() {
         toast({ title: "Payment saved", description: `Receipt ${data.receipt_number} saved; use receipt history to reprint.` });
       }
       toast({ title: "Payment recorded", description: `Receipt ${data.receipt_number} created. Parent notification is queued for approval only.` });
-      setPayment(f => ({ ...f, amount: "", reference_number: "", notes: "" }));
+      setPayment(f => ({ ...f, amount: "", reference_number: "", notes: "", next_installment_due_date: "" }));
       await load();
       await loadReceiptsForSelected();
     }
@@ -423,7 +431,7 @@ export function AcademicYearFeeManagement() {
         {selected.fee_account_id && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Total fee</p><b>{money(selected.total_fee)}</b></div><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Net payable</p><b>{money(selected.net_fee)}</b></div><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Paid</p><b>{money(selected.paid)}</b></div><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Outstanding</p><b>{money(selected.outstanding)}</b></div></div>}
         {selected.fee_account_id && <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-3 rounded-lg border p-4"><h4 className="font-semibold flex items-center gap-2"><Wallet className="h-4 w-4" />Record fee payment</h4>
-            <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1"><Label>Amount</Label><Input type="number" min="1" value={payment.amount} onChange={e => setPayment(f => ({ ...f, amount: e.target.value }))} /></div><div className="space-y-1"><Label>Payment date</Label><Input type="date" value={payment.payment_date} onChange={e => setPayment(f => ({ ...f, payment_date: e.target.value }))} /></div><div className="space-y-1"><Label>Payment mode</Label><NativeSelect value={payment.payment_mode} onValueChange={v => setPayment(f => ({ ...f, payment_mode: v }))} options={["Cash","UPI","Bank Transfer","Cheque","Card","Online"].map(v => ({ value: v, label: v }))} /></div><div className="space-y-1"><Label>Cash / Bank</Label><NativeSelect value={payment.cash_bank} onValueChange={v => setPayment(f => ({ ...f, cash_bank: v }))} options={[{value:"Cash",label:"Cash"},{value:"Bank",label:"Bank"}]} /></div><div className="space-y-1"><Label>Fee head</Label><Input value={payment.fee_type} onChange={e => setPayment(f => ({ ...f, fee_type: e.target.value }))} /></div><div className="space-y-1"><Label>Reference number</Label><Input value={payment.reference_number} onChange={e => setPayment(f => ({ ...f, reference_number: e.target.value }))} /></div></div>
+            <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1"><Label>Amount</Label><Input type="number" min="1" value={payment.amount} onChange={e => setPayment(f => ({ ...f, amount: e.target.value }))} /></div><div className="space-y-1"><Label>Payment date</Label><Input type="date" value={payment.payment_date} onChange={e => setPayment(f => ({ ...f, payment_date: e.target.value }))} /></div><div className="space-y-1"><Label>Next instalment due date (optional)</Label><Input type="date" value={payment.next_installment_due_date} onChange={e => setPayment(f => ({ ...f, next_installment_due_date: e.target.value }))} /></div><div className="space-y-1"><Label>Payment mode</Label><NativeSelect value={payment.payment_mode} onValueChange={v => setPayment(f => ({ ...f, payment_mode: v }))} options={["Cash","UPI","Bank Transfer","Cheque","Card","Online"].map(v => ({ value: v, label: v }))} /></div><div className="space-y-1"><Label>Cash / Bank</Label><NativeSelect value={payment.cash_bank} onValueChange={v => setPayment(f => ({ ...f, cash_bank: v }))} options={[{value:"Cash",label:"Cash"},{value:"Bank",label:"Bank"}]} /></div><div className="space-y-1"><Label>Fee head</Label><Input value={payment.fee_type} onChange={e => setPayment(f => ({ ...f, fee_type: e.target.value }))} /></div><div className="space-y-1"><Label>Reference number</Label><Input value={payment.reference_number} onChange={e => setPayment(f => ({ ...f, reference_number: e.target.value }))} /></div></div>
             <div className="space-y-1"><Label>Notes</Label><Textarea value={payment.notes} onChange={e => setPayment(f => ({ ...f, notes: e.target.value }))} /></div>
             <Button onClick={() => void recordPayment()} disabled={saving || Number(payment.amount) <= 0}>Record payment & print receipt</Button>
           </div>
