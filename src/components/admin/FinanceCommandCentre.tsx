@@ -53,6 +53,9 @@ type FinanceReceiptRow = {
   payment_mode: string | null; reference_number: string | null; fee_type: string | null;
   cash_bank: string | null; student_id: string; student_name: string; class: string;
   board: string | null; academic_year: string | null; next_installment_due_date?: string | null;
+  fee_account_id: string; batch?: string | null; course_name?: string | null; branch_name?: string | null;
+  total_fee?: number; scholarship?: number; discount?: number; net_fee?: number;
+  cumulative_paid?: number; outstanding_after_payment?: number;
 };
 type FeeStructureOption = {
   id: string; class: string; board: string; course_name: string;
@@ -179,8 +182,8 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
     setLoading(true);
     const [s, p, fs, fa] = await Promise.all([
       supabase.from("students").select("id,name,class,board,branch_id,parent_name,academic_year").eq("status", "active").order("name"),
-      supabase.from("finance_receipt_register").select("payment_id,receipt_number,payment_date,amount,payment_mode,reference_number,fee_type,cash_bank,student_id,student_name,class,board,academic_year,next_installment_due_date").order("payment_date", { ascending: false }).range(0, 499),
-      supabase.from("fee_structures").select("id,class,board,course_name,fee_amount,academic_year").eq("is_active", true).eq("academic_year", "2026-27").order("class"),
+      supabase.from("finance_receipt_register").select("payment_id,receipt_number,payment_date,amount,payment_mode,reference_number,fee_type,cash_bank,student_id,student_name,class,board,academic_year,next_installment_due_date,fee_account_id,batch,course_name,branch_name,total_fee,scholarship,discount,net_fee,cumulative_paid,outstanding_after_payment").order("payment_date", { ascending: false }).range(0, 499),
+      supabase.from("fee_structures").select("id,class,board,course_name,fee_amount,academic_year").eq("is_active", true).order("academic_year").order("class"),
       supabase.from("fee_accounts").select("id"),
     ]);
     const [d, m, r] = isOwner ? await Promise.all([
@@ -235,7 +238,17 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
     if (receiptWindow) {
       receiptWindow.document.write("<!doctype html><title>Preparing receipt…</title><p style='font:16px Arial;padding:24px'>Payment is being saved. Your receipt will open here…</p>");
     }
-    const account = await supabase.from("fee_accounts").select("id").eq("student_id", feeForm.student_id).maybeSingle();
+    const selectedStructure = feeStructures.find((fs) => fs.id === feeForm.fee_structure_id);
+    const targetYear = selectedStructure?.academic_year || student?.academic_year || "2026-27";
+    const targetCourse = selectedStructure?.course_name || "General";
+    const account = await (supabase as any).from("fee_accounts").select("id")
+      .eq("student_id", feeForm.student_id).eq("academic_year", targetYear).eq("course_name", targetCourse).maybeSingle();
+    if (account.error) {
+      receiptWindow?.close();
+      toast({ title: "Select the correct academic-year course", description: "More than one fee account may exist. Use Academic Year Fees to choose the exact enrolment before collecting payment.", variant: "destructive" });
+      setSavingFee(false);
+      return;
+    }
     let accountId = account.data?.id;
 
     // Never invent the student's total fee from the amount of a single payment.
@@ -258,7 +271,8 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
         setSavingFee(false);
         return;
       }
-      const refreshedAccount = await supabase.from("fee_accounts").select("id").eq("student_id", feeForm.student_id).maybeSingle();
+      const refreshedAccount = await (supabase as any).from("fee_accounts").select("id")
+        .eq("student_id", feeForm.student_id).eq("academic_year", targetYear).eq("course_name", targetCourse).maybeSingle();
       if (refreshedAccount.error || !refreshedAccount.data?.id) {
         receiptWindow?.close();
         toast({ title: "Fee account not created", description: refreshedAccount.error?.message || "Please check the fee structure and try again.", variant: "destructive" });
@@ -284,9 +298,9 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
       receiptWindow?.close();
       toast({ title: "Payment not recorded", description: error.message, variant: "destructive" });
     } else {
-      const nextDue = await supabase.from("finance_student_ledger").select("next_instalment_due_date").eq("student_id", feeForm.student_id).maybeSingle();
+      const nextDue = await (supabase as any).from("finance_enrollment_ledger").select("next_installment_due_date").eq("fee_account_id", accountId).maybeSingle();
       renderFeeReceipt(receiptWindow, {
-        nextInstallmentDueDate: nextDue.data?.next_instalment_due_date ?? null,
+        nextInstallmentDueDate: nextDue.data?.next_installment_due_date ?? null,
         receiptNumber,
         date: feeForm.payment_date,
         studentId: student?.id || feeForm.student_id,
