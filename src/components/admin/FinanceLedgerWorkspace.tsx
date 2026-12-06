@@ -37,6 +37,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
   const [students, setStudents] = useState<Student[]>([]);
   const [parentContacts, setParentContacts] = useState<ParentContact[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [feeAccountBatches, setFeeAccountBatches] = useState<{ id: string; batch_snapshot: string | null }[]>([]);
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [studentDraft, setStudentDraft] = useState({ class_name: "", board: "", batch: "", branch_id: "", total_fee: "", scholarship: "0", discount: "0", next_due_date: "", fee_structure_id: "" });
   const [ledger, setLedger] = useState<Ledger[]>([]);
@@ -61,7 +62,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [s, l, fs, p, e, i, ins, ob, assetRows, liabilityRows, liabilityTxnRows, branchRows] = await Promise.all([
+    const [s, l, fs, p, e, i, ins, ob, assetRows, liabilityRows, liabilityTxnRows, branchRows, feeAccountRows] = await Promise.all([
       supabase.from("students").select("id,name,class,board,batch,branch_id,academic_year,parent_id,parent_name,phone").eq("status", "active").order("name"),
       (supabase as any).from("finance_student_ledger").select("*").order("student_name"),
       supabase.from("fee_structures").select("id,class,board,course_name,fee_amount,academic_year").eq("is_active", true).order("class"),
@@ -74,6 +75,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
       isOwner ? (supabase as any).from("finance_liabilities").select("id,start_date,outstanding_amount,status").order("start_date") : Promise.resolve({data:[],error:null}),
       isOwner ? (supabase as any).from("finance_liability_transactions").select("liability_id,transaction_date,transaction_type,amount,payment_mode,cash_bank").order("transaction_date") : Promise.resolve({data:[],error:null}),
       supabase.from("branches").select("id,name").eq("active", true).order("name"),
+      supabase.from("fee_accounts").select("id,batch_snapshot"),
     ]);
     const parentIds = [...new Set(((s.data as Student[] | null) || []).map(row => row.parent_id).filter((id): id is string => !!id))];
     const parentResult = parentIds.length ? await supabase.from("parents").select("id,name,phone,whatsapp_phone,whatsapp_consent").in("id", parentIds) : { data: [], error: null };
@@ -97,7 +99,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
       loadAllPages("finance_other_income", "id,amount,income_date,category,batch,source,description,payment_mode,reference_number", "income_date", i),
       loadAllPages("fee_installments", "id,fee_account_id,due_date,amount,paid_amount,status", "due_date", ins),
     ]);
-    const errs = [s.error,l.error,fs.error,p.error,ins.error,branchRows.error,parentResult.error,...(isOwner ? [e.error,i.error,ob.error,assetRows.error,liabilityRows.error,liabilityTxnRows.error] : [])].filter(Boolean);
+    const errs = [s.error,l.error,fs.error,p.error,ins.error,branchRows.error,feeAccountRows.error,parentResult.error,...(isOwner ? [e.error,i.error,ob.error,assetRows.error,liabilityRows.error,liabilityTxnRows.error] : [])].filter(Boolean);
     if (errs.length) {
       console.error("Finance workspace load errors", errs);
       toast({ title: "Some finance data could not load", description: "Check the finance permissions and refresh.", variant: "destructive" });
@@ -105,6 +107,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
     setStudents((s.data as Student[]) || []);
     setParentContacts((parentResult.data as ParentContact[]) || []);
     setBranches((branchRows.data as Branch[]) || []);
+    setFeeAccountBatches((feeAccountRows.data as { id: string; batch_snapshot: string | null }[]) || []);
     setLedger((l.data as Ledger[]) || []);
     setStructures((fs.data as FeeStructure[]) || []);
     setPayments((allPayments as Payment[]) || []);
@@ -124,12 +127,13 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
 
   useEffect(() => { void load(); }, [load]);
 
-  const batches = useMemo(() => ["All", ...Array.from(new Set([...students.map(s => s.batch), ...expenses.map(e => e.batch), ...income.map(i => i.batch)].filter((v): v is string => !!v))).sort()], [students, expenses, income]);
+  const batches = useMemo(() => ["All", ...Array.from(new Set([...students.map(s => s.batch), ...feeAccountBatches.map(a => a.batch_snapshot), ...expenses.map(e => e.batch), ...income.map(i => i.batch)].filter((v): v is string => !!v))).sort()], [students, feeAccountBatches, expenses, income]);
   const ledgerFiltered = ledger.filter(r => {
     const text = [r.student_name,r.student_id,r.class,r.board,r.batch].join(" ").toLowerCase();
     return (!search || text.includes(search.toLowerCase())) && (batchFilter === "All" || r.batch === batchFilter);
   });
   const accountStudent = useMemo(() => new Map(ledger.filter(r => r.fee_account_id).map(r => [r.fee_account_id as string, r])), [ledger]);
+  const accountBatch = useMemo(() => new Map(feeAccountBatches.map(a => [a.id, a.batch_snapshot])), [feeAccountBatches]);
   const selectedStudent = students.find(s => s.id === plan.student_id);
   const matchingStructures = structures.filter(fs => selectedStudent && fs.class === selectedStudent.class && (fs.board === "Any" || fs.board === selectedStudent.board) && fs.academic_year === (selectedStudent.academic_year || "2026-27"));
 
@@ -142,7 +146,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
     return [...keys].filter(Boolean).sort();
   }, [payments, expenses, income, instalments]);
 
-  const filteredPayments = payments.filter(p => monthKey(p.payment_date) === monthFilter && (batchFilter === "All" || accountStudent.get(p.fee_account_id)?.batch === batchFilter));
+  const filteredPayments = payments.filter(p => monthKey(p.payment_date) === monthFilter && (batchFilter === "All" || accountBatch.get(p.fee_account_id) === batchFilter));
   const filteredExpenses = expenses.filter(e => monthKey(e.expense_date) === monthFilter && (batchFilter === "All" || e.batch === batchFilter));
   const filteredIncome = income.filter(i => monthKey(i.income_date) === monthFilter && (batchFilter === "All" || i.batch === batchFilter));
   const collections = filteredPayments.reduce((a,p) => a + Number(p.amount), 0);
@@ -156,19 +160,19 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
     const monthExpenses = expenses.filter(e => monthKey(e.expense_date) === m && (batchFilter === "All" || e.batch === batchFilter));
     const ex = monthExpenses.filter(e => e.cash_paid !== false).reduce((a,e) => a + Number(e.total_amount ?? e.amount), 0);
     const nonCash = monthExpenses.filter(e => e.cash_paid === false).reduce((a,e) => a + Number(e.total_amount ?? e.amount), 0);
-    const expected = instalments.filter(i => monthKey(i.due_date) === m && (batchFilter === "All" || accountStudent.get(i.fee_account_id)?.batch === batchFilter)).reduce((a,i) => a + Math.max(0, Number(i.amount) - Number(i.paid_amount)), 0);
+    const expected = instalments.filter(i => monthKey(i.due_date) === m && (batchFilter === "All" || accountBatch.get(i.fee_account_id) === batchFilter)).reduce((a,i) => a + Math.max(0, Number(i.amount) - Number(i.paid_amount)), 0);
     return { month: m, collections: c, otherIncome: ei, expenses: ex, nonCashExpenses: nonCash, net: c + ei - ex, expected };
   });
   const batchRows = batches.filter(b => b !== "All").map(batch => {
     const batchLedger = ledger.filter(r => r.batch === batch && r.fee_account_id);
     const billed = batchLedger.reduce((a,r) => a + Number(r.net_fee || 0), 0);
     const pending = batchLedger.reduce((a,r) => a + Number(r.pending || 0), 0);
-    const c = payments.filter(p => accountStudent.get(p.fee_account_id)?.batch === batch).reduce((a,p) => a + Number(p.amount), 0);
+    const c = payments.filter(p => accountBatch.get(p.fee_account_id) === batch).reduce((a,p) => a + Number(p.amount), 0);
     const batchExpenses = expenses.filter(e => e.batch === batch);
     const ex = batchExpenses.reduce((a,e) => a + Number(e.total_amount ?? e.amount), 0);
     const cashEx = batchExpenses.filter(e => e.cash_paid !== false).reduce((a,e) => a + Number(e.total_amount ?? e.amount), 0);
     const oi = income.filter(i => i.batch === batch).reduce((a,i) => a + Number(i.amount), 0);
-    return { batch, billed, collections: c, pending, expenses: ex, income: oi, net: c + oi - cashEx };
+    return { batch, billed, collections: c, pending, expenses: ex, income: oi, net: c + oi - ex };
   });
   const totalPending = ledger.reduce((a,r) => a + Number(r.pending || 0), 0);
   const totalPaid = ledger.reduce((a,r) => a + Number(r.paid || 0), 0);
@@ -390,7 +394,7 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
       }{isOwner && <TabsContent value="reports" className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Collections in {monthLabel(monthFilter)}</p><p className="text-xl font-bold">{fmt(collections)}</p></CardContent></Card><Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Other income</p><p className="text-xl font-bold">{fmt(otherIncome)}</p></CardContent></Card><Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Total expenses in {monthLabel(monthFilter)}</p><p className="text-xl font-bold">{fmt(expenseTotal)}</p></CardContent></Card><Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Net cash result</p><p className="text-xl font-bold">{fmt(netOperating)}</p></CardContent></Card></div>
         <Card><CardHeader><CardTitle>Month-wise collections, expected fees and expenses</CardTitle></CardHeader><CardContent><div className="overflow-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="p-2">Month</th><th className="p-2">Collected</th><th className="p-2">Other income</th><th className="p-2">Cash expenses</th><th className="p-2">Non-cash expenses</th><th className="p-2">Net cash</th><th className="p-2">Fees expected</th></tr></thead><tbody>{monthlyRows.map(r=><tr key={r.month} className="border-b"><td className="p-2">{monthLabel(r.month)}</td><td className="p-2">{fmt(r.collections)}</td><td className="p-2">{fmt(r.otherIncome)}</td><td className="p-2">{fmt(r.expenses)}</td><td className="p-2">{fmt(r.nonCashExpenses)}</td><td className="p-2 font-semibold">{fmt(r.net)}</td><td className="p-2">{fmt(r.expected)}</td></tr>)}</tbody></table></div></CardContent></Card>
-        <Card><CardHeader><CardTitle>Batch-wise financial performance</CardTitle></CardHeader><CardContent><div className="overflow-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="p-2">Batch</th><th className="p-2">Net fee billed</th><th className="p-2">Collections</th><th className="p-2">Fees pending</th><th className="p-2">Other income</th><th className="p-2">Expenses tagged to batch</th><th className="p-2">Operating surplus</th></tr></thead><tbody>{batchRows.map(r=><tr key={r.batch} className="border-b"><td className="p-2">{r.batch}</td><td className="p-2">{fmt(r.billed)}</td><td className="p-2">{fmt(r.collections)}</td><td className="p-2 font-semibold">{fmt(r.pending)}</td><td className="p-2">{fmt(r.income)}</td><td className="p-2">{fmt(r.expenses)}</td><td className="p-2 font-semibold">{fmt(r.net)}</td></tr>)}</tbody></table></div><p className="mt-2 text-xs text-muted-foreground">Net fee and outstanding are from the active student ledger. Collections are recorded payments; operating surplus is collections plus other income minus cash-paid expenses tagged to that batch. Unassigned overheads remain academy-wide and are not silently allocated.</p></CardContent></Card>
+        <Card><CardHeader><CardTitle>Batch-wise financial performance</CardTitle></CardHeader><CardContent><div className="overflow-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="p-2">Batch</th><th className="p-2">Net fee billed</th><th className="p-2">Collections</th><th className="p-2">Fees pending</th><th className="p-2">Other income</th><th className="p-2">Expenses tagged to batch</th><th className="p-2">Operating result</th></tr></thead><tbody>{batchRows.map(r=><tr key={r.batch} className="border-b"><td className="p-2">{r.batch}</td><td className="p-2">{fmt(r.billed)}</td><td className="p-2">{fmt(r.collections)}</td><td className="p-2 font-semibold">{fmt(r.pending)}</td><td className="p-2">{fmt(r.income)}</td><td className="p-2">{fmt(r.expenses)}</td><td className="p-2 font-semibold">{fmt(r.net)}</td></tr>)}</tbody></table></div><p className="mt-2 text-xs text-muted-foreground">Net fee and outstanding are from the active student ledger. Collections are recorded payments; operating result is collections plus other income minus all recorded expenses tagged to that batch. Unassigned overheads remain academy-wide and are not silently allocated.</p></CardContent></Card>
         <Card><CardHeader><CardTitle>Profit & loss (recorded management view)</CardTitle></CardHeader><CardContent className="space-y-2 text-sm"><div className="flex justify-between"><span>Fee collections received</span><b>{fmt(feeCollectionsSinceOpening)}</b></div><div className="flex justify-between"><span>Other income received</span><b>{fmt(otherIncomeSinceOpening)}</b></div><div className="flex justify-between"><span>Recorded expenses</span><b>{fmt(allExpenses)}</b></div><div className="flex justify-between border-t pt-2 text-base"><span>Net recorded operating result</span><b>{fmt(allIncome-allExpenses)}</b></div><p className="text-xs text-muted-foreground">This management view includes all recorded expenses, including non-cash depreciation/accrual entries. Reconcile accruals, unpaid bills, depreciation and taxes before using it as a statutory statement.</p></CardContent></Card>
         <Card><CardHeader><CardTitle>Cash flow statement (recorded cash basis)</CardTitle></CardHeader><CardContent className="space-y-2 text-sm"><div className="flex justify-between"><span>Opening cash + bank balance</span><b>{fmt(openingCash)}</b></div><div className="flex justify-between"><span>Operating inflows (fees + other income)</span><b>{fmt(allIncome)}</b></div><div className="flex justify-between"><span>Loan / liability borrowings received</span><b>{fmt(liabilityBorrowingsSinceOpening)}</b></div><div className="flex justify-between"><span>Operating expenses paid</span><b>{fmt(cashExpensesSinceOpening)}</b></div><div className="flex justify-between"><span>Non-cash expenses (e.g. depreciation)</span><b>{fmt(nonCashExpensesSinceOpening)}</b></div><div className="flex justify-between"><span>Fixed asset purchases paid</span><b>{fmt(assetPurchasesSinceOpening)}</b></div><div className="flex justify-between"><span>Loan repayments</span><b>{fmt(liabilityRepaymentsSinceOpening)}</b></div><div className="flex justify-between border-t pt-2 text-base"><span>Estimated closing cash + bank</span><b>{fmt(cashAtDate)}</b></div><p className="text-xs text-muted-foreground">Includes recorded fee receipts, other income, cash-paid expenses, asset payments, borrowings and repayments. Reconcile against bank statements and the physical cash balance before relying on closing figures.</p></CardContent></Card>
       </TabsContent>
