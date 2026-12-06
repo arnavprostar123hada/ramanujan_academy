@@ -217,7 +217,7 @@ export function AcademicYearFeeManagement() {
       return;
     }
     setSaving(true);
-    const { error } = await supabase.from("fee_structures").insert({
+    const { error } = await supabase.from("fee_structures").upsert({
       academic_year: structureForm.academic_year.trim(),
       class: structureForm.class_name.trim(),
       board: structureForm.board.trim().toUpperCase() === "ANY" ? "Any" : structureForm.board.trim().toUpperCase(),
@@ -228,11 +228,11 @@ export function AcademicYearFeeManagement() {
       effective_to: structureForm.effective_to || null,
       is_active: true,
       created_by: (await supabase.auth.getUser()).data.user?.id || null,
-    });
+    }, { onConflict: "academic_year,class,board,course_name" });
     if (error) {
-      toast({ title: "Fee structure not created", description: error.message, variant: "destructive" });
+      toast({ title: "Fee structure not saved", description: error.message, variant: "destructive" });
     } else {
-      toast({ title: "Fee structure created", description: "It is now available for matching enrolments." });
+      toast({ title: "Fee structure saved", description: "A matching existing structure was updated; otherwise a new structure was created." });
       setStructureForm(f => ({ ...f, fee_amount: "", effective_to: "" }));
       await load();
     }
