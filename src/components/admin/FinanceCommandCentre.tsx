@@ -152,6 +152,7 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
     student_id: "",
     amount: "",
     payment_date: new Date().toISOString().slice(0, 10),
+    next_installment_due_date: "",
     payment_mode: "Cash",
     fee_type: "Tuition Fee",
     cash_bank: "Cash",
@@ -301,9 +302,24 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
       receiptWindow?.close();
       toast({ title: "Payment not recorded", description: error.message, variant: "destructive" });
     } else {
-      const nextDue = await (supabase as any).from("finance_enrollment_ledger").select("next_installment_due_date").eq("fee_account_id", accountId).maybeSingle();
+      let nextDueDate = feeForm.next_installment_due_date || null;
+      if (nextDueDate) {
+        const dueDateUpdate = await supabase.rpc("update_fee_payment_receipt_due_date", {
+          p_payment_id: (paymentRecord as any)?.payment_id,
+          p_next_installment_due_date: nextDueDate,
+          p_reason: "Next instalment date entered while recording payment",
+        });
+        if (dueDateUpdate.error) {
+          console.error("Receipt due-date save failed", dueDateUpdate.error);
+          toast({ title: "Payment saved; due date needs correction", description: dueDateUpdate.error.message, variant: "destructive" });
+          nextDueDate = null;
+        }
+      } else {
+        const nextDue = await (supabase as any).from("finance_enrollment_ledger").select("next_installment_due_date").eq("fee_account_id", accountId).maybeSingle();
+        nextDueDate = nextDue.data?.next_installment_due_date ?? null;
+      }
       renderFeeReceipt(receiptWindow, {
-        nextInstallmentDueDate: nextDue.data?.next_installment_due_date ?? null,
+        nextInstallmentDueDate: nextDueDate,
         receiptNumber,
         date: feeForm.payment_date,
         studentId: student?.id || feeForm.student_id,
@@ -319,7 +335,7 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
         cashBank: feeForm.cash_bank,
       });
       toast({ title: "Payment recorded", description: `Receipt ${receiptNumber} created.` });
-      setFeeForm((f) => ({ ...f, amount: "", reference_number: "", notes: "", fee_structure_id: "" }));
+      setFeeForm((f) => ({ ...f, amount: "", reference_number: "", notes: "", fee_structure_id: "", next_installment_due_date: "" }));
       await loadFinance();
     }
     setSavingFee(false);
@@ -587,6 +603,7 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
               <div><Label>Fee Structure (needed if no fee account exists)</Label><NativeSelect options={feeStructures.filter(fs => { const student = students.find(s => s.id === feeForm.student_id); return !!student && fs.academic_year === (student.academic_year || "2026-27") && fs.class === student.class && (fs.board === "Any" || fs.board === student.board); }).map(fs => ({ value: fs.id, label: `${fs.course_name} — ₹${Number(fs.fee_amount).toLocaleString("en-IN")}` }))} value={feeForm.fee_structure_id} onValueChange={(value) => setFeeForm(f => ({ ...f, fee_structure_id: value }))} placeholder="Select course fee structure" /></div>
               <div><Label>Amount (₹)</Label><Input type="number" min="1" value={feeForm.amount} onChange={(e) => setFeeForm(f => ({ ...f, amount: e.target.value }))} /></div>
               <div><Label>Payment Date</Label><Input type="date" value={feeForm.payment_date} onChange={(e) => setFeeForm(f => ({ ...f, payment_date: e.target.value }))} /></div>
+              <div><Label>Next Instalment Due Date (optional)</Label><Input type="date" value={feeForm.next_installment_due_date} onChange={(e) => setFeeForm(f => ({ ...f, next_installment_due_date: e.target.value }))} /></div>
               <div><Label>Fee Type</Label><NativeSelect options={["Tuition Fee","Admission Fee","Exam Fee","Other Fee"].map(v => ({ value:v,label:v }))} value={feeForm.fee_type} onValueChange={(value) => setFeeForm(f => ({ ...f, fee_type:value }))} /></div>
               <div><Label>Payment Mode</Label><NativeSelect options={["Cash","UPI","Bank Transfer","Card","Cheque"].map(v => ({ value:v,label:v }))} value={feeForm.payment_mode} onValueChange={(value) => setFeeForm(f => ({ ...f, payment_mode:value }))} /></div>
               <div><Label>Cash / Bank</Label><NativeSelect options={["Cash","Bank"].map(v => ({ value:v,label:v }))} value={feeForm.cash_bank} onValueChange={(value) => setFeeForm(f => ({ ...f, cash_bank:value }))} /></div>
