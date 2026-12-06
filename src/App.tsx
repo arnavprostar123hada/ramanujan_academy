@@ -7,6 +7,7 @@ import { Capacitor } from "@capacitor/core";
 import Index from "./pages/Index";
 import AdminLogin from "./pages/AdminLogin";
 import AdminDashboard from "./pages/AdminDashboard";
+import AdminAttendanceHub from "./pages/AdminAttendanceHub";
 import ParentPortal from "./pages/ParentPortal";
 import TeacherDashboard from "./pages/TeacherDashboard";
 import EnquiryPortal from "./pages/EnquiryPortal";
@@ -33,6 +34,7 @@ const App = () => (
             <Route path="/" element={<Index />} />
             <Route path="/admin" element={<AdminLogin />} />
             <Route path="/admin/dashboard" element={<AdminDashboard mode="admin" />} />
+            <Route path="/admin/attendance" element={<AdminAttendanceHub />} />
             <Route path="/owner" element={<AdminLogin mode="owner" />} />
             <Route path="/owner/dashboard" element={<AdminDashboard mode="owner" />} />
             <Route path="/parent" element={<ParentPortal />} />

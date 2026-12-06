@@ -1,0 +1,33 @@
+name: Finance feature checks
+
+on:
+  push:
+    branches:
+      - feat/finance-academic-year-management
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: Run unit tests
+        run: npm test
+      - name: Lint finance feature files
+        # The existing repository-wide lint command currently reports unrelated
+        # legacy errors across the app. Keep this workflow focused on touched
+        # finance files; explicit-any remains a warning pending typed DB refresh.
+        run: |
+          npx eslint src/components/admin/AcademicYearFeeManagement.tsx src/components/admin/FinanceCommandCentre.tsx src/components/admin/FinanceLedgerWorkspace.tsx src/lib/finance/academicYear.ts src/test/academicYear.test.ts src/pages/AdminAttendanceHub.tsx src/components/FaceAttendanceTerminal.tsx src/lib/faceRecognition.ts --rule "@typescript-eslint/no-explicit-any: warn"
+      - name: Build production bundle
+        run: npm run build

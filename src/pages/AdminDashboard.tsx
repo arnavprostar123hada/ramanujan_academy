@@ -1702,6 +1702,10 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
                   <CheckCircle className="w-4 h-4" />
                   <span className="hidden sm:inline">Attendance</span>
                 </TabsTrigger>
+                <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => navigate("/admin/attendance")}>
+                  <QrCode className="w-4 h-4" />
+                  <span className="hidden sm:inline">Smart Attendance Centre</span>
+                </Button>
               </div>
 
               {/* Finance */}
