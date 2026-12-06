@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw, Plus, CalendarClock, IndianRupee, TrendingUp, Wallet, Search } from "lucide-react";
+import { RefreshCw, Plus, CalendarClock, IndianRupee, TrendingUp, Wallet, Search, Pencil, Save, X, MessageCircle, MessageSquare } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,8 +11,10 @@ import { useToast } from "@/hooks/use-toast";
 import { FinanceOwnerBooks } from "@/components/admin/FinanceOwnerBooks";
 import { AcademicYearFeeManagement } from "@/components/admin/AcademicYearFeeManagement";
 
-type Student = { id: string; name: string; class: string; board: string | null; batch: string | null; branch_id: string | null; academic_year: string | null };
-type Ledger = { student_id: string; student_name: string; class: string; board: string | null; batch: string | null; branch_id: string | null; academic_year: string | null; fee_account_id: string | null; total_fee: number; scholarship: number; discount: number; net_fee: number; paid: number; pending: number; next_instalment_due_date: string | null; next_instalment_amount: number };
+type Student = { id: string; name: string; class: string; board: string | null; batch: string | null; branch_id: string | null; academic_year: string | null; parent_id?: string | null; parent_name?: string | null; phone?: string | null };
+type ParentContact = { id: string; name: string | null; phone: string | null; whatsapp_phone: string | null; whatsapp_consent: boolean };
+type Branch = { id: string; name: string };
+type Ledger = { student_id: string; student_name: string; class: string; board: string | null; batch: string | null; branch_id: string | null; academic_year: string | null; fee_account_id: string | null; total_fee: number; scholarship: number; discount: number; net_fee: number; paid: number; pending: number; next_instalment_due_date: string | null; next_instalment_amount: number; enrollment_id?: string | null; course_name?: string | null };
 type FeeStructure = { id: string; class: string; board: string; course_name: string; fee_amount: number; academic_year: string };
 type Payment = { amount: number; payment_date: string; fee_account_id: string };
 type Expense = { amount: number; expense_date: string; category: string; batch: string | null; total_amount: number | null; cash_paid?: boolean; expense_type?: string; vendor_payee?: string | null; description?: string | null; payment_mode?: string | null; reference_number?: string | null };
@@ -33,6 +35,10 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
   const isOwner = mode === "owner";
   const { toast } = useToast();
   const [students, setStudents] = useState<Student[]>([]);
+  const [parentContacts, setParentContacts] = useState<ParentContact[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
+  const [studentDraft, setStudentDraft] = useState({ class_name: "", board: "", batch: "", branch_id: "", total_fee: "", scholarship: "0", discount: "0", next_due_date: "", fee_structure_id: "" });
   const [ledger, setLedger] = useState<Ledger[]>([]);
   const [structures, setStructures] = useState<FeeStructure[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -55,8 +61,8 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [s, l, fs, p, e, i, ins, ob, assetRows, liabilityRows, liabilityTxnRows] = await Promise.all([
-      supabase.from("students").select("id,name,class,board,batch,branch_id,academic_year").eq("status", "active").order("name"),
+    const [s, l, fs, p, e, i, ins, ob, assetRows, liabilityRows, liabilityTxnRows, branchRows] = await Promise.all([
+      supabase.from("students").select("id,name,class,board,batch,branch_id,academic_year,parent_id,parent_name,phone").eq("status", "active").order("name"),
       (supabase as any).from("finance_student_ledger").select("*").order("student_name"),
       supabase.from("fee_structures").select("id,class,board,course_name,fee_amount,academic_year").eq("is_active", true).order("class"),
       supabase.from("fee_payments").select("id,amount,payment_date,fee_account_id").order("payment_date").order("id"),
@@ -67,7 +73,10 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
       isOwner ? (supabase as any).from("finance_fixed_assets").select("id,acquisition_date,purchase_cost,amount_paid,accumulated_depreciation,residual_value,payment_status,payment_mode,cash_bank").order("acquisition_date") : Promise.resolve({data:[],error:null}),
       isOwner ? (supabase as any).from("finance_liabilities").select("id,start_date,outstanding_amount,status").order("start_date") : Promise.resolve({data:[],error:null}),
       isOwner ? (supabase as any).from("finance_liability_transactions").select("liability_id,transaction_date,transaction_type,amount,payment_mode,cash_bank").order("transaction_date") : Promise.resolve({data:[],error:null}),
+      supabase.from("branches").select("id,name").eq("active", true).order("name"),
     ]);
+    const parentIds = [...new Set(((s.data as Student[] | null) || []).map(row => row.parent_id).filter((id): id is string => !!id))];
+    const parentResult = parentIds.length ? await supabase.from("parents").select("id,name,phone,whatsapp_phone,whatsapp_consent").in("id", parentIds) : { data: [], error: null };
     const loadAllPages = async (table: string, columns: string, dateColumn: string, initial: any) => {
       const rows: any[] = [...((initial.data as any[]) || [])];
       if (!initial.error && rows.length === 1000) {
@@ -88,12 +97,14 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
       loadAllPages("finance_other_income", "id,amount,income_date,category,batch,source,description,payment_mode,reference_number", "income_date", i),
       loadAllPages("fee_installments", "id,fee_account_id,due_date,amount,paid_amount,status", "due_date", ins),
     ]);
-    const errs = [s.error,l.error,fs.error,p.error,ins.error,...(isOwner ? [e.error,i.error,ob.error,assetRows.error,liabilityRows.error,liabilityTxnRows.error] : [])].filter(Boolean);
+    const errs = [s.error,l.error,fs.error,p.error,ins.error,branchRows.error,parentResult.error,...(isOwner ? [e.error,i.error,ob.error,assetRows.error,liabilityRows.error,liabilityTxnRows.error] : [])].filter(Boolean);
     if (errs.length) {
       console.error("Finance workspace load errors", errs);
       toast({ title: "Some finance data could not load", description: "Check the finance permissions and refresh.", variant: "destructive" });
     }
     setStudents((s.data as Student[]) || []);
+    setParentContacts((parentResult.data as ParentContact[]) || []);
+    setBranches((branchRows.data as Branch[]) || []);
     setLedger((l.data as Ledger[]) || []);
     setStructures((fs.data as FeeStructure[]) || []);
     setPayments((allPayments as Payment[]) || []);
@@ -149,13 +160,15 @@ export function FinanceLedgerWorkspace({ mode = "admin" }: { mode?: "owner" | "a
     return { month: m, collections: c, otherIncome: ei, expenses: ex, nonCashExpenses: nonCash, net: c + ei - ex, expected };
   });
   const batchRows = batches.filter(b => b !== "All").map(batch => {
+    const batchLedger = ledger.filter(r => r.batch === batch && r.fee_account_id);
+    const billed = batchLedger.reduce((a,r) => a + Number(r.net_fee || 0), 0);
+    const pending = batchLedger.reduce((a,r) => a + Number(r.pending || 0), 0);
     const c = payments.filter(p => accountStudent.get(p.fee_account_id)?.batch === batch).reduce((a,p) => a + Number(p.amount), 0);
     const batchExpenses = expenses.filter(e => e.batch === batch);
     const ex = batchExpenses.reduce((a,e) => a + Number(e.total_amount ?? e.amount), 0);
     const cashEx = batchExpenses.filter(e => e.cash_paid !== false).reduce((a,e) => a + Number(e.total_amount ?? e.amount), 0);
     const oi = income.filter(i => i.batch === batch).reduce((a,i) => a + Number(i.amount), 0);
-    const expected = instalments.filter(i => i.paid_amount < i.amount && accountStudent.get(i.fee_account_id)?.batch === batch).reduce((a,i) => a + Number(i.amount) - Number(i.paid_amount), 0);
-    return { batch, collections: c, expenses: ex, income: oi, net: c + oi - cashEx, expected };
+    return { batch, billed, collections: c, pending, expenses: ex, income: oi, net: c + oi - cashEx };
   });
   const totalPending = ledger.reduce((a,r) => a + Number(r.pending || 0), 0);
   const totalPaid = ledger.reduce((a,r) => a + Number(r.paid || 0), 0);
