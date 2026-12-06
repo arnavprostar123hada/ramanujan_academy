@@ -322,6 +322,183 @@ $function$;
 revoke all on function public.apply_student_fee_structure(uuid, uuid, text) from public, anon;
 grant execute on function public.apply_student_fee_structure(uuid, uuid, text) to authenticated;
 
+
+-- Existing opening collections are part of the paid balance. Keep the atomic
+-- payment RPC and schedule generator consistent with the new year-aware ledger.
+create or replace function public.record_fee_payment(
+  p_fee_account_id uuid,
+  p_payment_date date,
+  p_amount numeric,
+  p_payment_mode text,
+  p_reference_number text default null,
+  p_notes text default null,
+  p_fee_type text default 'Tuition Fee',
+  p_cash_bank text default 'Cash'
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public, auth
+as $function$
+declare
+  v_actor uuid := auth.uid();
+  v_account public.fee_accounts%rowtype;
+  v_student public.students%rowtype;
+  v_payment public.fee_payments%rowtype;
+  v_paid_before numeric(12,2) := 0;
+  v_outstanding_before numeric(12,2) := 0;
+  v_outstanding_after numeric(12,2) := 0;
+begin
+  if v_actor is null or not public.is_admin_or_owner() then
+    raise exception 'Only an authenticated owner/admin may record a fee payment' using errcode = '42501';
+  end if;
+  if p_fee_account_id is null then raise exception 'Fee account is required' using errcode = '22023'; end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'Payment amount must be greater than zero' using errcode = '22023'; end if;
+  if nullif(btrim(coalesce(p_payment_mode, '')), '') is null then
+    raise exception 'Payment mode is required' using errcode = '22023';
+  end if;
+
+  select * into v_account from public.fee_accounts where id = p_fee_account_id for update;
+  if not found then raise exception 'Fee account not found' using errcode = 'P0002'; end if;
+  if v_account.net_fee < 0 then raise exception 'Fee account has an invalid net fee' using errcode = '22023'; end if;
+
+  select * into v_student from public.students where id = v_account.student_id;
+  if not found then raise exception 'Linked student not found' using errcode = 'P0002'; end if;
+
+  select coalesce(sum(amount), 0) + coalesce(v_account.opening_collected, 0)
+    into v_paid_before
+  from public.fee_payments
+  where fee_account_id = v_account.id;
+
+  v_outstanding_before := greatest(0, v_account.net_fee - v_paid_before);
+  if p_amount > v_outstanding_before then
+    raise exception 'Payment amount exceeds the remaining fee of %', v_outstanding_before using errcode = '22023';
+  end if;
+
+  insert into public.fee_payments (
+    fee_account_id, payment_date, amount, payment_mode,
+    reference_number, notes, branch_id, fee_type, cash_bank
+  ) values (
+    v_account.id,
+    coalesce(p_payment_date, current_date),
+    round(p_amount, 2),
+    btrim(p_payment_mode),
+    nullif(btrim(coalesce(p_reference_number, '')), ''),
+    nullif(btrim(coalesce(p_notes, '')), ''),
+    coalesce(v_account.branch_id, v_student.branch_id),
+    coalesce(nullif(btrim(coalesce(p_fee_type, '')), ''), 'Tuition Fee'),
+    coalesce(nullif(btrim(coalesce(p_cash_bank, '')), ''), 'Cash')
+  ) returning * into v_payment;
+
+  v_outstanding_after := greatest(0, v_outstanding_before - v_payment.amount);
+
+  insert into public.finance_audit_log (
+    actor_user_id, action, entity_type, entity_id, before_data, after_data, reason
+  ) values (
+    v_actor, 'record_fee_payment', 'fee_payments', v_payment.id,
+    jsonb_build_object('outstanding_before', v_outstanding_before, 'paid_before', v_paid_before),
+    jsonb_build_object(
+      'receipt_number', v_payment.receipt_number,
+      'amount', v_payment.amount,
+      'outstanding_after', v_outstanding_after,
+      'payment_mode', v_payment.payment_mode
+    ),
+    coalesce(nullif(btrim(p_notes), ''), 'Fee payment recorded')
+  );
+
+  return jsonb_build_object(
+    'success', true,
+    'payment_id', v_payment.id,
+    'receipt_number', v_payment.receipt_number,
+    'student_id', v_student.id,
+    'student_name', v_student.name,
+    'fee_account_id', v_account.id,
+    'payment_date', v_payment.payment_date,
+    'amount', v_payment.amount,
+    'total_fee', v_account.total_fee,
+    'net_fee', v_account.net_fee,
+    'paid_before', v_paid_before,
+    'paid_after', v_paid_before + v_payment.amount,
+    'outstanding_before', v_outstanding_before,
+    'outstanding_after', v_outstanding_after
+  );
+end;
+$function$;
+revoke all on function public.record_fee_payment(uuid, date, numeric, text, text, text, text, text) from public, anon;
+grant execute on function public.record_fee_payment(uuid, date, numeric, text, text, text, text, text) to authenticated;
+
+create or replace function public.create_fee_installment_schedule(
+  p_fee_account_id uuid,
+  p_installment_count integer,
+  p_first_due_date date,
+  p_interval_months integer default 1
+) returns jsonb
+language plpgsql
+security definer
+set search_path = public, auth
+as $function$
+declare
+  v_actor uuid := auth.uid();
+  v_account public.fee_accounts%rowtype;
+  v_existing integer;
+  v_i integer;
+  v_base numeric(12,2);
+  v_amount numeric(12,2);
+  v_total numeric(12,2) := 0;
+  v_paid numeric(12,2) := 0;
+  v_remaining numeric(12,2) := 0;
+begin
+  if v_actor is null or not public.is_admin_or_owner() then
+    raise exception 'Only an authenticated owner/admin may create an instalment schedule' using errcode = '42501';
+  end if;
+  if p_installment_count < 1 or p_installment_count > 24 then
+    raise exception 'Instalment count must be between 1 and 24' using errcode = '22023';
+  end if;
+  if p_first_due_date is null or p_interval_months < 1 or p_interval_months > 12 then
+    raise exception 'Enter a valid first due date and interval' using errcode = '22023';
+  end if;
+
+  select * into v_account from public.fee_accounts where id = p_fee_account_id for update;
+  if not found then raise exception 'Fee account not found' using errcode = 'P0002'; end if;
+
+  select count(*) into v_existing from public.fee_installments where fee_account_id = p_fee_account_id;
+  if v_existing > 0 then
+    raise exception 'An instalment schedule already exists. Do not create a duplicate schedule' using errcode = '23505';
+  end if;
+
+  select coalesce(sum(amount), 0) + coalesce(v_account.opening_collected, 0)
+    into v_paid
+  from public.fee_payments
+  where fee_account_id = p_fee_account_id;
+
+  v_remaining := greatest(0, v_account.net_fee - v_paid);
+  if v_remaining <= 0 then raise exception 'No outstanding balance remains to schedule' using errcode = '22023'; end if;
+
+  v_base := floor((v_remaining / p_installment_count) * 100) / 100;
+  for v_i in 1..p_installment_count loop
+    if v_i = p_installment_count then
+      v_amount := round(v_remaining - v_total, 2);
+    else
+      v_amount := v_base;
+    end if;
+    insert into public.fee_installments(fee_account_id, due_date, amount, paid_amount, status)
+    values (
+      p_fee_account_id,
+      (p_first_due_date + make_interval(months => (v_i - 1) * p_interval_months))::date,
+      v_amount, 0, 'pending'
+    );
+    v_total := v_total + v_amount;
+  end loop;
+
+  return jsonb_build_object(
+    'success', true, 'fee_account_id', p_fee_account_id,
+    'installments_created', p_installment_count, 'scheduled_amount', v_total,
+    'already_collected', v_paid, 'outstanding_scheduled', v_remaining
+  );
+end;
+$function$;
+revoke all on function public.create_fee_installment_schedule(uuid, integer, date, integer) from public, anon;
+grant execute on function public.create_fee_installment_schedule(uuid, integer, date, integer) to authenticated;
+
 create or replace view public.finance_enrollment_ledger
 with (security_invoker = true) as
 select
