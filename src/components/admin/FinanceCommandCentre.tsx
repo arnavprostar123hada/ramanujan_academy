@@ -241,15 +241,15 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
     const selectedStructure = feeStructures.find((fs) => fs.id === feeForm.fee_structure_id);
     const targetYear = selectedStructure?.academic_year || student?.academic_year || "2026-27";
     const targetCourse = selectedStructure?.course_name || "General";
-    const account = await (supabase as any).from("fee_accounts").select("id")
-      .eq("student_id", feeForm.student_id).eq("academic_year", targetYear).eq("course_name", targetCourse).maybeSingle();
-    if (account.error) {
+    const account = await (supabase as any).from("fee_accounts").select("id,course_name")
+      .eq("student_id", feeForm.student_id).eq("academic_year", targetYear);
+    if (account.error || (account.data?.length || 0) > 1) {
       receiptWindow?.close();
-      toast({ title: "Select the correct academic-year course", description: "More than one fee account may exist. Use Academic Year Fees to choose the exact enrolment before collecting payment.", variant: "destructive" });
+      toast({ title: "Choose the exact academic-year enrolment", description: "This student has multiple course accounts. Record the payment from the Academic Year Fees tab to avoid mixing balances.", variant: "destructive" });
       setSavingFee(false);
       return;
     }
-    let accountId = account.data?.id;
+    let accountId = account.data?.[0]?.id;
 
     // Never invent the student's total fee from the amount of a single payment.
     // Apply an explicitly selected fee structure first so billed/outstanding totals stay accurate.
