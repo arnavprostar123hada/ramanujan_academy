@@ -1,0 +1,328 @@
+import { useEffect, useMemo, useState } from "react";
+import { CalendarDays, CheckCircle2, FileText, Plus, Printer, RefreshCw, Search, Wallet } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/hooks/use-toast";
+import { academicYearForDate, matchesAcademicYearScope, uniqueAcademicYears } from "@/lib/finance/academicYear";
+import logo from "@/assets/logo.jpg";
+
+type Student = { id: string; name: string; class: string; board: string | null; batch: string | null; branch_id: string | null; academic_year: string | null; admission_date: string | null; status: string };
+type Branch = { id: string; name: string; code: string | null };
+type FeeStructure = { id: string; academic_year: string; class: string; board: string; course_name: string; fee_amount: number };
+type Enrollment = {
+  enrollment_id: string; student_id: string; student_name: string; academic_year: string;
+  branch_id: string | null; branch_name: string | null; class: string; board: string | null;
+  batch: string | null; course_name: string; admission_date: string | null; enrollment_status: string;
+  fee_account_id: string | null; total_fee: number; scholarship: number; discount: number;
+  net_fee: number; paid: number; outstanding: number; next_installment_due_date: string | null;
+  next_installment_amount: number;
+};
+type Receipt = {
+  payment_id: string; fee_account_id: string; receipt_number: string; payment_date: string;
+  amount: number; payment_mode: string | null; reference_number: string | null; fee_type: string | null;
+  cash_bank: string | null; student_name: string; class: string; board: string | null;
+  academic_year: string; total_fee: number; scholarship: number; discount: number; net_fee: number;
+  next_installment_due_date: string | null; batch: string | null; course_name: string | null;
+  branch_name: string | null; cumulative_paid: number; outstanding_after_payment: number;
+};
+
+const currentYear = academicYearForDate(new Date());
+const today = () => new Date().toISOString().slice(0, 10);
+const money = (value: unknown) => "₹" + Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const escapeHtml = (value: unknown) => String(value ?? "—").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c));
+
+function printReceipt(receipt: Receipt) {
+  const win = window.open("", "_blank", "width=900,height=760");
+  if (!win) return;
+  const rows = [
+    ["Student", receipt.student_name],
+    ["Academic year", receipt.academic_year],
+    ["Class / Board", \`Class \${receipt.class} / \${receipt.board || "—"}\`],
+    ["Branch", receipt.branch_name || "—"],
+    ["Batch / Course", \`\${receipt.batch || "—"} / \${receipt.course_name || "—"}\`],
+    ["Fee head", receipt.fee_type || "Tuition Fee"],
+    ["Payment date", receipt.payment_date],
+    ["Payment mode", receipt.payment_mode || "—"],
+    ["Reference", receipt.reference_number || "—"],
+    ["Total fee", money(receipt.total_fee)],
+    ["Scholarship", money(receipt.scholarship)],
+    ["Discount", money(receipt.discount)],
+    ["Net payable", money(receipt.net_fee)],
+    ["This payment", money(receipt.amount)],
+    ["Cumulative paid", money(receipt.cumulative_paid)],
+    ["Outstanding after payment", money(receipt.outstanding_after_payment)],
+    ["Next instalment due", receipt.next_installment_due_date || "Not scheduled"],
+  ];
+  win.document.write(\`<!doctype html><html><head><title>Fee Receipt \${escapeHtml(receipt.receipt_number)}</title><style>
+    body{font-family:Arial,sans-serif;color:#172033;margin:28px}.sheet{max-width:760px;margin:auto;border:1px solid #ccd3df;padding:28px}
+    header{display:flex;align-items:center;gap:18px;border-bottom:2px solid #1e3a8a;padding-bottom:18px}header img{width:82px;height:82px;object-fit:contain}
+    h1{font-size:23px;margin:0 0 5px;color:#1e3a8a}p{margin:3px 0;color:#596579}.receipt{display:flex;justify-content:space-between;margin:20px 0;font-weight:bold}
+    table{width:100%;border-collapse:collapse}td{padding:9px 7px;border-bottom:1px solid #e5e9f0}td:first-child{color:#647084;width:42%}
+    .amount{font-size:22px;font-weight:bold;color:#1e3a8a}.sign{display:flex;justify-content:space-between;margin-top:55px}.sign span{border-top:1px solid #7c8798;padding-top:8px;width:220px;text-align:center}
+    footer{margin-top:20px;border-top:1px solid #e5e9f0;padding-top:12px;color:#647084;font-size:12px}
+    @media print{body{margin:0}.sheet{border:0}}
+  </style></head><body><main class="sheet">
+    <header><img src="\${logo}" alt="Ramanujan Academy"><div><h1>RAMANUJAN ACADEMY</h1><p>Simplifying Your Academic Preparations</p><p>Official Fee Payment Receipt</p></div></header>
+    <div class="receipt"><span>Receipt No: \${escapeHtml(receipt.receipt_number)}</span><span class="amount">\${money(receipt.amount)}</span></div>
+    <table>\${rows.map(([k,v]) => \`<tr><td>\${escapeHtml(k)}</td><td><b>\${escapeHtml(v)}</b></td></tr>\`).join("")}</table>
+    <div class="sign"><span>Parent / Depositor Signature</span><span>Authorised Signatory</span></div>
+    <footer>Computer-generated receipt. Please retain it for your records. Any correction must be authorised by the Academy.</footer>
+  </main><script>window.onload=()=>setTimeout(()=>window.print(),250)</script></body></html>\`);
+  win.document.close();
+}
+
+export function AcademicYearFeeManagement() {
+  const { toast } = useToast();
+  const [students, setStudents] = useState<Student[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [structures, setStructures] = useState<FeeStructure[]>([]);
+  const [ledger, setLedger] = useState<Enrollment[]>([]);
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState("");
+  const [year, setYear] = useState(currentYear);
+  const [branch, setBranch] = useState("All");
+  const [selectedId, setSelectedId] = useState("");
+  const [feeStructureId, setFeeStructureId] = useState("");
+  const [payment, setPayment] = useState({ amount: "", payment_date: today(), payment_mode: "Cash", fee_type: "Tuition Fee", cash_bank: "Cash", reference_number: "", notes: "" });
+  const [plan, setPlan] = useState({ count: "4", first_due_date: today(), interval: "1" });
+  const [enrolment, setEnrolment] = useState({
+    student_id: "", academic_year: currentYear, branch_id: "", class_name: "", board: "",
+    batch: "", course_name: "General", admission_date: today(), status: "active",
+  });
+
+  const load = async () => {
+    setLoading(true);
+    const [s, b, fs, l] = await Promise.all([
+      supabase.from("students").select("id,name,class,board,batch,branch_id,academic_year,admission_date,status").order("name"),
+      supabase.from("branches").select("id,name,code").eq("active", true).order("name"),
+      supabase.from("fee_structures").select("id,academic_year,class,board,course_name,fee_amount").eq("is_active", true).order("academic_year").order("class"),
+      (supabase as any).from("finance_enrollment_ledger").select("*").order("academic_year", { ascending: false }).order("student_name"),
+    ]);
+    const errors = [s.error, b.error, fs.error, l.error].filter(Boolean);
+    if (errors.length) {
+      console.error("Academic-year finance load errors", errors);
+      toast({ title: "Could not load all finance data", description: "Check admin finance permissions and refresh.", variant: "destructive" });
+    }
+    setStudents((s.data as Student[]) || []);
+    setBranches((b.data as Branch[]) || []);
+    setStructures((fs.data as FeeStructure[]) || []);
+    setLedger((l.data as Enrollment[]) || []);
+    setLoading(false);
+  };
+
+  useEffect(() => { void load(); }, []);
+
+  const years = useMemo(() => uniqueAcademicYears([
+    ...ledger.map(r => r.academic_year), ...students.map(s => s.academic_year),
+    ...structures.map(s => s.academic_year), currentYear,
+  ]), [ledger, students, structures]);
+
+  const filtered = useMemo(() => ledger.filter(row => {
+    const haystack = [row.student_name, row.class, row.board, row.batch, row.course_name, row.branch_name].join(" ").toLowerCase();
+    return matchesAcademicYearScope(row, year, branch) && (!search || haystack.includes(search.toLowerCase()));
+  }), [ledger, year, branch, search]);
+
+  const selected = filtered.find(row => row.enrollment_id === selectedId) || ledger.find(row => row.enrollment_id === selectedId) || null;
+  const matchingStructures = structures.filter(fs => selected && fs.academic_year === selected.academic_year && fs.class === selected.class && (fs.board === "Any" || fs.board === selected.board));
+  const totals = filtered.reduce((acc, row) => ({
+    net: acc.net + Number(row.net_fee || 0),
+    paid: acc.paid + Number(row.paid || 0),
+    outstanding: acc.outstanding + Number(row.outstanding || 0),
+  }), { net: 0, paid: 0, outstanding: 0 });
+
+  const loadReceipts = async (feeAccountId: string) => {
+    const result = await (supabase as any).from("finance_receipt_register").select("*")
+      .eq("fee_account_id", feeAccountId).order("payment_date", { ascending: false }).order("payment_id", { ascending: false });
+    if (result.error) {
+      toast({ title: "Receipt history unavailable", description: result.error.message, variant: "destructive" });
+      setReceipts([]);
+      return;
+    }
+    setReceipts((result.data as Receipt[]) || []);
+  };
+
+  const createEnrolment = async () => {
+    if (!enrolment.student_id || !enrolment.academic_year.trim() || !enrolment.class_name.trim() || !enrolment.course_name.trim()) {
+      toast({ title: "Complete the enrolment details", description: "Student, academic year, class and course are required.", variant: "destructive" });
+      return;
+    }
+    setSaving(true);
+    const { data, error } = await (supabase as any).from("student_enrollments").insert({
+      ...enrolment, branch_id: enrolment.branch_id || null, board: enrolment.board || null,
+      batch: enrolment.batch || null, created_by: (await supabase.auth.getUser()).data.user?.id || null,
+    }).select("id").single();
+    if (error) {
+      toast({ title: "Enrolment not created", description: error.message.includes("duplicate") ? "This student already has this course enrolment in the selected academic year." : error.message, variant: "destructive" });
+    } else {
+      toast({ title: "Academic-year enrolment created", description: "The previous year's fee account and receipts remain separate." });
+      setSelectedId(data.id);
+      setYear(enrolment.academic_year);
+      setEnrolment(f => ({ ...f, student_id: "", course_name: "General", batch: "" }));
+      await load();
+    }
+    setSaving(false);
+  };
+
+  const applyStructure = async () => {
+    if (!selected || !feeStructureId) {
+      toast({ title: "Select a fee structure", variant: "destructive" });
+      return;
+    }
+    setSaving(true);
+    const { data, error } = await (supabase as any).rpc("apply_enrollment_fee_structure", {
+      p_enrollment_id: selected.enrollment_id, p_fee_structure_id: feeStructureId,
+      p_reason: "Applied from Academic Year Fee Management",
+    });
+    if (error) toast({ title: "Fee structure not applied", description: error.message, variant: "destructive" });
+    else {
+      toast({ title: "Fee account ready", description: \`Net payable: \${money(data?.net_fee)}\` });
+      setFeeStructureId("");
+      await load();
+      if (data?.fee_account_id) await loadReceiptsForSelected(data.fee_account_id);
+    }
+    setSaving(false);
+  };
+
+  const loadReceiptsForSelected = async (id?: string) => {
+    const accountId = id || selected?.fee_account_id;
+    if (accountId) await loadReceipts(accountId);
+  };
+
+  const recordPayment = async () => {
+    if (!selected?.fee_account_id || Number(payment.amount) <= 0) {
+      toast({ title: "Select a fee account and enter a valid amount", variant: "destructive" });
+      return;
+    }
+    const receiptWindow = window.open("", "_blank", "width=900,height=760");
+    setSaving(true);
+    const { data, error } = await supabase.rpc("record_fee_payment", {
+      p_fee_account_id: selected.fee_account_id,
+      p_payment_date: payment.payment_date,
+      p_amount: Number(payment.amount),
+      p_payment_mode: payment.payment_mode,
+      p_reference_number: payment.reference_number || null,
+      p_notes: payment.notes || null,
+      p_fee_type: payment.fee_type,
+      p_cash_bank: payment.cash_bank,
+    });
+    if (error) {
+      receiptWindow?.close();
+      toast({ title: "Payment not recorded", description: error.message, variant: "destructive" });
+    } else {
+      const receiptResult = await (supabase as any).from("finance_receipt_register").select("*").eq("payment_id", data.payment_id).maybeSingle();
+      if (receiptResult.data) {
+        if (receiptWindow) {
+          receiptWindow.document.write("<!doctype html><title>Preparing receipt</title><p style='font:16px Arial;padding:24px'>Preparing your receipt…</p>");
+          receiptWindow.document.close();
+          printReceiptIntoWindow(receiptWindow, receiptResult.data as Receipt);
+        } else {
+          printReceipt(receiptResult.data as Receipt);
+        }
+      } else {
+        receiptWindow?.close();
+        toast({ title: "Payment saved", description: \`Receipt \${data.receipt_number} saved; use receipt history to reprint.\` });
+      }
+      toast({ title: "Payment recorded", description: \`Receipt \${data.receipt_number} created. Parent notification is queued for approval only.\` });
+      setPayment(f => ({ ...f, amount: "", reference_number: "", notes: "" }));
+      await load();
+      await loadReceiptsForSelected();
+    }
+    setSaving(false);
+  };
+
+  const createSchedule = async () => {
+    if (!selected?.fee_account_id) {
+      toast({ title: "Apply a fee structure first", variant: "destructive" });
+      return;
+    }
+    setSaving(true);
+    const { error } = await (supabase as any).rpc("create_fee_installment_schedule", {
+      p_fee_account_id: selected.fee_account_id, p_installment_count: Number(plan.count),
+      p_first_due_date: plan.first_due_date, p_interval_months: Number(plan.interval),
+    });
+    if (error) toast({ title: "Instalment plan not created", description: error.message, variant: "destructive" });
+    else { toast({ title: "Instalment plan created" }); await load(); }
+    setSaving(false);
+  };
+
+  return <div className="space-y-5">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div><h3 className="text-xl font-bold">Academic Year Fee Management</h3><p className="text-sm text-muted-foreground">Separate enrolments, fee accounts, instalments and receipts for each academic year.</p></div>
+      <Button variant="outline" onClick={() => void load()} disabled={loading}><RefreshCw className={\`mr-2 h-4 w-4 \${loading ? "animate-spin" : ""}\`} />Refresh</Button>
+    </div>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Net fee billed · selected year</p><p className="mt-1 text-2xl font-bold">{money(totals.net)}</p></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Collected</p><p className="mt-1 text-2xl font-bold">{money(totals.paid)}</p></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Outstanding</p><p className="mt-1 text-2xl font-bold">{money(totals.outstanding)}</p></CardContent></Card>
+    </div>
+    <div className="grid gap-3 md:grid-cols-3">
+      <div className="space-y-1"><Label>Academic year</Label><NativeSelect value={year} onValueChange={setYear} options={years.map(y => ({ value: y, label: y }))} /></div>
+      <div className="space-y-1"><Label>Branch</Label><NativeSelect value={branch} onValueChange={setBranch} options={[{ value: "All", label: "All branches" }, ...branches.map(b => ({ value: b.id, label: b.name }))]} /></div>
+      <div className="space-y-1"><Label>Search student / class / batch / course</Label><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input className="pl-9" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search records" /></div></div>
+    </div>
+    <Card><CardHeader><CardTitle className="flex items-center gap-2"><Plus className="h-5 w-5" />Create academic-year enrolment</CardTitle><p className="text-sm text-muted-foreground">A student can have a new enrolment and fee account each year without changing previous-year records.</p></CardHeader>
+      <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="space-y-1"><Label>Student</Label><NativeSelect value={enrolment.student_id} onValueChange={id => { const s = students.find(x => x.id === id); setEnrolment(f => ({ ...f, student_id: id, class_name: s?.class || f.class_name, board: s?.board || f.board, branch_id: s?.branch_id || f.branch_id, batch: s?.batch || f.batch, admission_date: s?.admission_date || today() })); }} options={students.map(s => ({ value: s.id, label: s.name + " — Class " + s.class }))} placeholder="Choose student" /></div>
+        <div className="space-y-1"><Label>Academic year</Label><Input value={enrolment.academic_year} onChange={e => setEnrolment(f => ({ ...f, academic_year: e.target.value }))} placeholder="2027-28" /></div>
+        <div className="space-y-1"><Label>Class / Standard</Label><Input value={enrolment.class_name} onChange={e => setEnrolment(f => ({ ...f, class_name: e.target.value }))} placeholder="10" /></div>
+        <div className="space-y-1"><Label>Board</Label><Input value={enrolment.board} onChange={e => setEnrolment(f => ({ ...f, board: e.target.value }))} placeholder="CBSE / ICSE / SSC" /></div>
+        <div className="space-y-1"><Label>Branch</Label><NativeSelect value={enrolment.branch_id} onValueChange={v => setEnrolment(f => ({ ...f, branch_id: v }))} options={branches.map(b => ({ value: b.id, label: b.name }))} placeholder="Choose branch" /></div>
+        <div className="space-y-1"><Label>Batch</Label><Input value={enrolment.batch} onChange={e => setEnrolment(f => ({ ...f, batch: e.target.value }))} placeholder="Morning / Evening" /></div>
+        <div className="space-y-1"><Label>Course</Label><Input value={enrolment.course_name} onChange={e => setEnrolment(f => ({ ...f, course_name: e.target.value }))} placeholder="Foundation / JEE / NEET" /></div>
+        <div className="space-y-1"><Label>Admission date</Label><Input type="date" value={enrolment.admission_date} onChange={e => setEnrolment(f => ({ ...f, admission_date: e.target.value }))} /></div>
+        <div className="sm:col-span-2 xl:col-span-4"><Button onClick={() => void createEnrolment()} disabled={saving}><Plus className="mr-2 h-4 w-4" />Create enrolment</Button></div>
+      </CardContent>
+    </Card>
+    <Card><CardHeader><CardTitle>Year-wise student fee ledger</CardTitle></CardHeader><CardContent>
+      {loading ? <p className="py-8 text-center text-muted-foreground">Loading fee ledger…</p> : filtered.length === 0 ? <p className="py-8 text-center text-muted-foreground">No enrolments found for {year}. Create an enrolment or change the filters.</p> :
+      <div className="overflow-auto"><table className="w-full min-w-[900px] text-sm"><thead><tr className="border-b text-left"><th className="p-2">Student</th><th className="p-2">Branch / Batch</th><th className="p-2">Course</th><th className="p-2">Total fee</th><th className="p-2">Scholarship</th><th className="p-2">Discount</th><th className="p-2">Net payable</th><th className="p-2">Paid</th><th className="p-2">Outstanding</th><th className="p-2">Next due</th><th className="p-2">Action</th></tr></thead>
+      <tbody>{filtered.map(row => <tr key={row.enrollment_id} className={\`border-b \${selectedId === row.enrollment_id ? "bg-muted/40" : ""}\`}><td className="p-2 font-medium">{row.student_name}<div className="text-xs text-muted-foreground">Class {row.class} · {row.board || "—"}</div></td><td className="p-2">{row.branch_name || "—"}<div className="text-xs text-muted-foreground">{row.batch || "—"}</div></td><td className="p-2">{row.course_name}</td><td className="p-2">{money(row.total_fee)}</td><td className="p-2">{money(row.scholarship)}</td><td className="p-2">{money(row.discount)}</td><td className="p-2 font-semibold">{row.fee_account_id ? money(row.net_fee) : "Fee not set"}</td><td className="p-2">{money(row.paid)}</td><td className="p-2 font-semibold">{money(row.outstanding)}</td><td className="p-2 whitespace-nowrap">{row.next_installment_due_date || "Not scheduled"}<div className="text-xs text-muted-foreground">{row.next_installment_due_date ? money(row.next_installment_amount) : ""}</div></td><td className="p-2"><Button size="sm" variant="outline" onClick={() => { setSelectedId(row.enrollment_id); setFeeStructureId(""); void loadReceiptsForSelected(row.fee_account_id || undefined); }}>Manage</Button></td></tr>)}</tbody></table></div>}
+    </CardContent></Card>
+    {selected && <Card><CardHeader><CardTitle>Manage fees · {selected.student_name} · {selected.academic_year}</CardTitle><p className="text-sm text-muted-foreground">Class {selected.class} · {selected.board || "—"} · {selected.branch_name || "—"} · {selected.batch || "—"} · {selected.course_name}</p></CardHeader>
+      <CardContent className="space-y-5">
+        {!selected.fee_account_id ? <div className="grid gap-3 sm:grid-cols-[1fr_auto]"><div className="space-y-1"><Label>Apply course fee structure</Label><NativeSelect value={feeStructureId} onValueChange={setFeeStructureId} options={matchingStructures.map(fs => ({ value: fs.id, label: fs.course_name + " — " + money(fs.fee_amount) }))} placeholder="Choose matching fee structure" /></div><div className="flex items-end"><Button onClick={() => void applyStructure()} disabled={saving || !feeStructureId}>Apply fee structure</Button></div></div> :
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Total fee</p><b>{money(selected.total_fee)}</b></div><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Net payable</p><b>{money(selected.net_fee)}</b></div><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Paid</p><b>{money(selected.paid)}</b></div><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Outstanding</p><b>{money(selected.outstanding)}</b></div></div>}
+        {selected.fee_account_id && <div className="grid gap-4 lg:grid-cols-2">
+          <div className="space-y-3 rounded-lg border p-4"><h4 className="font-semibold flex items-center gap-2"><Wallet className="h-4 w-4" />Record fee payment</h4>
+            <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1"><Label>Amount</Label><Input type="number" min="1" value={payment.amount} onChange={e => setPayment(f => ({ ...f, amount: e.target.value }))} /></div><div className="space-y-1"><Label>Payment date</Label><Input type="date" value={payment.payment_date} onChange={e => setPayment(f => ({ ...f, payment_date: e.target.value }))} /></div><div className="space-y-1"><Label>Payment mode</Label><NativeSelect value={payment.payment_mode} onValueChange={v => setPayment(f => ({ ...f, payment_mode: v }))} options={["Cash","UPI","Bank Transfer","Cheque","Card","Online"].map(v => ({ value: v, label: v }))} /></div><div className="space-y-1"><Label>Cash / Bank</Label><NativeSelect value={payment.cash_bank} onValueChange={v => setPayment(f => ({ ...f, cash_bank: v }))} options={[{value:"Cash",label:"Cash"},{value:"Bank",label:"Bank"}]} /></div><div className="space-y-1"><Label>Fee head</Label><Input value={payment.fee_type} onChange={e => setPayment(f => ({ ...f, fee_type: e.target.value }))} /></div><div className="space-y-1"><Label>Reference number</Label><Input value={payment.reference_number} onChange={e => setPayment(f => ({ ...f, reference_number: e.target.value }))} /></div></div>
+            <div className="space-y-1"><Label>Notes</Label><Textarea value={payment.notes} onChange={e => setPayment(f => ({ ...f, notes: e.target.value }))} /></div>
+            <Button onClick={() => void recordPayment()} disabled={saving || Number(payment.amount) <= 0}>Record payment & print receipt</Button>
+          </div>
+          <div className="space-y-3 rounded-lg border p-4"><h4 className="font-semibold flex items-center gap-2"><CalendarDays className="h-4 w-4" />Create instalment plan</h4>
+            <div className="grid gap-3 sm:grid-cols-3"><div className="space-y-1"><Label>Instalments</Label><NativeSelect value={plan.count} onValueChange={v => setPlan(f => ({ ...f, count: v }))} options={[2,3,4,5,6,8,10,12].map(v => ({value:String(v),label:String(v)}))} /></div><div className="space-y-1"><Label>First due date</Label><Input type="date" value={plan.first_due_date} onChange={e => setPlan(f => ({ ...f, first_due_date: e.target.value }))} /></div><div className="space-y-1"><Label>Interval</Label><NativeSelect value={plan.interval} onValueChange={v => setPlan(f => ({ ...f, interval: v }))} options={[{value:"1",label:"Monthly"},{value:"2",label:"Every 2 months"},{value:"3",label:"Quarterly"}]} /></div></div>
+            <Button variant="outline" onClick={() => void createSchedule()} disabled={saving}><CalendarDays className="mr-2 h-4 w-4" />Create schedule</Button>
+          </div>
+        </div>}
+        {selected.fee_account_id && <div className="space-y-2"><h4 className="font-semibold flex items-center gap-2"><FileText className="h-4 w-4" />Receipt history</h4>
+          {receipts.length === 0 ? <p className="text-sm text-muted-foreground">No receipts recorded for this enrolment yet.</p> : <div className="overflow-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="p-2">Receipt</th><th className="p-2">Date</th><th className="p-2">Amount</th><th className="p-2">Cumulative paid</th><th className="p-2">Balance</th><th className="p-2">Reprint</th></tr></thead><tbody>{receipts.map(r => <tr key={r.payment_id} className="border-b"><td className="p-2">{r.receipt_number}</td><td className="p-2">{r.payment_date}</td><td className="p-2">{money(r.amount)}</td><td className="p-2">{money(r.cumulative_paid)}</td><td className="p-2">{money(r.outstanding_after_payment)}</td><td className="p-2"><Button size="sm" variant="outline" onClick={() => printReceipt(r)}><Printer className="mr-1 h-3 w-3" />Print</Button></td></tr>)}</tbody></table></div>}
+        </div>}
+        <div className="flex items-center gap-2 text-xs text-muted-foreground"><CheckCircle2 className="h-4 w-4" />Parent WhatsApp notifications, when a valid template exists, are queued for staff approval only. No automatic message is sent by this screen.</div>
+      </CardContent>
+    </Card>}
+  </div>;
+}
+
+function printReceiptIntoWindow(win: Window, receipt: Receipt) {
+  const rows: Array<[string, string]> = [
+    ["Student", receipt.student_name], ["Academic year", receipt.academic_year],
+    ["Class / Board", \`Class \${receipt.class} / \${receipt.board || "—"}\`],
+    ["Branch", receipt.branch_name || "—"], ["Batch / Course", \`\${receipt.batch || "—"} / \${receipt.course_name || "—"}\`],
+    ["Fee head", receipt.fee_type || "Tuition Fee"], ["Payment date", receipt.payment_date],
+    ["Payment mode", receipt.payment_mode || "—"], ["Reference", receipt.reference_number || "—"],
+    ["Total fee", money(receipt.total_fee)], ["Scholarship", money(receipt.scholarship)],
+    ["Discount", money(receipt.discount)], ["Net payable", money(receipt.net_fee)],
+    ["This payment", money(receipt.amount)], ["Cumulative paid", money(receipt.cumulative_paid)],
+    ["Outstanding after payment", money(receipt.outstanding_after_payment)],
+    ["Next instalment due", receipt.next_installment_due_date || "Not scheduled"],
+  ];
+  win.document.open();
+  win.document.write(\`<!doctype html><html><head><title>Fee Receipt \${escapeHtml(receipt.receipt_number)}</title><style>body{font-family:Arial;margin:28px;color:#172033}.sheet{max-width:760px;margin:auto;border:1px solid #ccd3df;padding:28px}header{display:flex;gap:18px;border-bottom:2px solid #1e3a8a;padding-bottom:18px}header img{width:82px}h1{color:#1e3a8a;font-size:23px}table{width:100%;border-collapse:collapse}td{padding:9px;border-bottom:1px solid #e5e9f0}td:first-child{width:42%;color:#647084}.sign{display:flex;justify-content:space-between;margin-top:55px}.sign span{border-top:1px solid #7c8798;padding-top:8px;width:220px;text-align:center}@media print{body{margin:0}.sheet{border:0}}</style></head><body><main class="sheet"><header><img src="\${logo}" alt="Ramanujan Academy"><div><h1>RAMANUJAN ACADEMY</h1><p>Simplifying Your Academic Preparations</p><p>Official Fee Payment Receipt</p></div></header><p><b>Receipt No: \${escapeHtml(receipt.receipt_number)}</b></p><table>\${rows.map(([k,v]) => \`<tr><td>\${escapeHtml(k)}</td><td><b>\${escapeHtml(v)}</b></td></tr>\`).join("")}</table><div class="sign"><span>Parent / Depositor Signature</span><span>Authorised Signatory</span></div></main><script>window.onload=()=>setTimeout(()=>window.print(),250)</script></body></html>\`);
+  win.document.close();
+}
