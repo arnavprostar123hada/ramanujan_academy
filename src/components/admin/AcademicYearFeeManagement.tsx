@@ -93,6 +93,13 @@ export function AcademicYearFeeManagement() {
   const [branch, setBranch] = useState("All");
   const [selectedId, setSelectedId] = useState("");
   const [feeStructureId, setFeeStructureId] = useState("");
+  const [boardValue, setBoardValue] = useState("");
+  const [batchValue, setBatchValue] = useState("");
+  const [branchValue, setBranchValue] = useState("");
+  const [structureForm, setStructureForm] = useState({
+    academic_year: currentYear, class_name: "", board: "CBSE", course_name: "Full Course",
+    fee_amount: "", effective_from: today(), effective_to: "",
+  });
   const [payment, setPayment] = useState({ amount: "", payment_date: today(), payment_mode: "Cash", fee_type: "Tuition Fee", cash_bank: "Cash", reference_number: "", notes: "" });
   const [plan, setPlan] = useState({ count: "4", first_due_date: today(), interval: "1" });
   const [parentConsent, setParentConsent] = useState(false);
@@ -138,6 +145,13 @@ export function AcademicYearFeeManagement() {
   const selectedStudent = selected ? students.find(s => s.id === selected.student_id) : null;
 
   useEffect(() => {
+    setBoardValue(selected?.board || "");
+    setBatchValue(selected?.batch || "");
+    setBranchValue(selected?.branch_id || "");
+    setFeeStructureId(selected?.fee_structure_id || "");
+  }, [selected?.enrollment_id]);
+
+  useEffect(() => {
     let active = true;
     if (!selectedStudent?.parent_id) {
       setParentConsent(false);
@@ -157,7 +171,7 @@ export function AcademicYearFeeManagement() {
     })();
     return () => { active = false; };
   }, [selectedStudent?.parent_id, toast]);
-  const matchingStructures = structures.filter(fs => selected && fs.academic_year === selected.academic_year && fs.class === selected.class && (fs.board === "Any" || fs.board === selected.board));
+  const matchingStructures = structures.filter(fs => selected && fs.academic_year === selected.academic_year && fs.class === selected.class && (fs.board.trim().toUpperCase() === "ANY" || fs.board.trim().toUpperCase() === (selected.board || "").trim().toUpperCase()));
   const totals = filtered.reduce((acc, row) => ({
     net: acc.net + Number(row.net_fee || 0),
     paid: acc.paid + Number(row.paid || 0),
@@ -192,6 +206,51 @@ export function AcademicYearFeeManagement() {
       setSelectedId(data.id);
       setYear(enrolment.academic_year);
       setEnrolment(f => ({ ...f, student_id: "", course_name: "General", batch: "" }));
+      await load();
+    }
+    setSaving(false);
+  };
+
+  const createFeeStructure = async () => {
+    if (!structureForm.academic_year.trim() || !structureForm.class_name.trim() || !structureForm.board.trim() || !structureForm.course_name.trim() || Number(structureForm.fee_amount) <= 0 || !structureForm.effective_from) {
+      toast({ title: "Complete the fee structure details", description: "Academic year, class, board, course, fee and effective date are required.", variant: "destructive" });
+      return;
+    }
+    setSaving(true);
+    const { error } = await supabase.from("fee_structures").insert({
+      academic_year: structureForm.academic_year.trim(),
+      class: structureForm.class_name.trim(),
+      board: structureForm.board.trim().toUpperCase(),
+      course_name: structureForm.course_name.trim(),
+      fee_amount: Number(structureForm.fee_amount),
+      currency: "INR",
+      effective_from: structureForm.effective_from,
+      effective_to: structureForm.effective_to || null,
+      is_active: true,
+    });
+    if (error) {
+      toast({ title: "Fee structure not created", description: error.message, variant: "destructive" });
+    } else {
+      toast({ title: "Fee structure created", description: "It is now available for matching enrolments." });
+      setStructureForm(f => ({ ...f, fee_amount: "", effective_to: "" }));
+      await load();
+    }
+    setSaving(false);
+  };
+
+  const saveEnrollmentDetails = async () => {
+    if (!selected) return;
+    setSaving(true);
+    const { error } = await (supabase as any).from("student_enrollments").update({
+      board: boardValue.trim() ? boardValue.trim().toUpperCase() : null,
+      batch: batchValue.trim() || null,
+      branch_id: branchValue || null,
+    }).eq("id", selected.enrollment_id);
+    if (error) {
+      toast({ title: "Enrolment details not saved", description: error.message, variant: "destructive" });
+    } else {
+      toast({ title: "Enrolment details saved", description: "Select or reapply the matching course fee structure to refresh fee snapshots." });
+      setFeeStructureId("");
       await load();
     }
     setSaving(false);
@@ -327,14 +386,39 @@ export function AcademicYearFeeManagement() {
         <div className="sm:col-span-2 xl:col-span-4"><Button onClick={() => void createEnrolment()} disabled={saving}><Plus className="mr-2 h-4 w-4" />Create enrolment</Button></div>
       </CardContent>
     </Card>
+    <Card><CardHeader><CardTitle className="flex items-center gap-2"><Wallet className="h-5 w-5" />Fee structure setup</CardTitle><p className="text-sm text-muted-foreground">Create fee structures for each academic year, class, board and course. Use this for missing classes such as 11th and 12th; enter the academy-approved fee amount.</p></CardHeader>
+      <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="space-y-1"><Label>Academic year</Label><Input value={structureForm.academic_year} onChange={e => setStructureForm(f => ({ ...f, academic_year: e.target.value }))} placeholder="2026-27" /></div>
+        <div className="space-y-1"><Label>Class / Standard</Label><Input value={structureForm.class_name} onChange={e => setStructureForm(f => ({ ...f, class_name: e.target.value }))} placeholder="11th / 12th" /></div>
+        <div className="space-y-1"><Label>Board</Label><NativeSelect value={structureForm.board} onValueChange={v => setStructureForm(f => ({ ...f, board: v }))} options={["CBSE","ICSE","SSC","IGCSE","Any"].map(v => ({ value: v, label: v }))} /></div>
+        <div className="space-y-1"><Label>Course</Label><Input value={structureForm.course_name} onChange={e => setStructureForm(f => ({ ...f, course_name: e.target.value }))} placeholder="PCMB / Full Course / Maths Only" /></div>
+        <div className="space-y-1"><Label>Fee amount (₹)</Label><Input type="number" min="1" value={structureForm.fee_amount} onChange={e => setStructureForm(f => ({ ...f, fee_amount: e.target.value }))} placeholder="Enter approved fee" /></div>
+        <div className="space-y-1"><Label>Effective from</Label><Input type="date" value={structureForm.effective_from} onChange={e => setStructureForm(f => ({ ...f, effective_from: e.target.value }))} /></div>
+        <div className="space-y-1"><Label>Effective to (optional)</Label><Input type="date" value={structureForm.effective_to} onChange={e => setStructureForm(f => ({ ...f, effective_to: e.target.value }))} /></div>
+        <div className="flex items-end"><Button onClick={() => void createFeeStructure()} disabled={saving || Number(structureForm.fee_amount) <= 0}>Create fee structure</Button></div>
+      </CardContent>
+    </Card>
     <Card><CardHeader><CardTitle>Year-wise student fee ledger</CardTitle></CardHeader><CardContent>
       {loading ? <p className="py-8 text-center text-muted-foreground">Loading fee ledger…</p> : filtered.length === 0 ? <p className="py-8 text-center text-muted-foreground">No enrolments found for {year}. Create an enrolment or change the filters.</p> :
       <div className="overflow-auto"><table className="w-full min-w-[900px] text-sm"><thead><tr className="border-b text-left"><th className="p-2">Student</th><th className="p-2">Branch / Batch</th><th className="p-2">Course</th><th className="p-2">Total fee</th><th className="p-2">Scholarship</th><th className="p-2">Discount</th><th className="p-2">Net payable</th><th className="p-2">Paid</th><th className="p-2">Outstanding</th><th className="p-2">Next due</th><th className="p-2">Action</th></tr></thead>
-      <tbody>{filtered.map(row => <tr key={row.enrollment_id} className={`border-b ${selectedId === row.enrollment_id ? "bg-muted/40" : ""}`}><td className="p-2 font-medium">{row.student_name}<div className="text-xs text-muted-foreground">Class {row.class} · {row.board || "—"}</div></td><td className="p-2">{row.branch_name || "—"}<div className="text-xs text-muted-foreground">{row.batch || "—"}</div></td><td className="p-2">{row.course_name}</td><td className="p-2">{money(row.total_fee)}</td><td className="p-2">{money(row.scholarship)}</td><td className="p-2">{money(row.discount)}</td><td className="p-2 font-semibold">{row.fee_account_id ? money(row.net_fee) : "Fee not set"}</td><td className="p-2">{money(row.paid)}</td><td className="p-2 font-semibold">{money(row.outstanding)}</td><td className="p-2 whitespace-nowrap">{row.next_installment_due_date || "Not scheduled"}<div className="text-xs text-muted-foreground">{row.next_installment_due_date ? money(row.next_installment_amount) : ""}</div></td><td className="p-2"><Button size="sm" variant="outline" onClick={() => { setSelectedId(row.enrollment_id); setFeeStructureId(""); void loadReceiptsForSelected(row.fee_account_id || undefined); }}>Manage</Button></td></tr>)}</tbody></table></div>}
+      <tbody>{filtered.map(row => <tr key={row.enrollment_id} className={`border-b ${selectedId === row.enrollment_id ? "bg-muted/40" : ""}`}><td className="p-2 font-medium">{row.student_name}<div className="text-xs text-muted-foreground">Class {row.class} · {row.board || "—"}</div></td><td className="p-2">{row.branch_name || "—"}<div className="text-xs text-muted-foreground">{row.batch || "—"}</div></td><td className="p-2">{row.course_name}</td><td className="p-2">{money(row.total_fee)}</td><td className="p-2">{money(row.scholarship)}</td><td className="p-2">{money(row.discount)}</td><td className="p-2 font-semibold">{row.fee_account_id ? money(row.net_fee) : "Fee not set"}</td><td className="p-2">{money(row.paid)}</td><td className="p-2 font-semibold">{money(row.outstanding)}</td><td className="p-2 whitespace-nowrap">{row.next_installment_due_date || "Not scheduled"}<div className="text-xs text-muted-foreground">{row.next_installment_due_date ? money(row.next_installment_amount) : ""}</div></td><td className="p-2"><Button size="sm" variant="outline" onClick={() => { setSelectedId(row.enrollment_id); setFeeStructureId(row.fee_structure_id || ""); setBoardValue(row.board || ""); setBatchValue(row.batch || ""); setBranchValue(row.branch_id || ""); void loadReceiptsForSelected(row.fee_account_id || undefined); }}>Manage</Button></td></tr>)}</tbody></table></div>}
     </CardContent></Card>
     {selected && <Card><CardHeader><CardTitle>Manage fees · {selected.student_name} · {selected.academic_year}</CardTitle><p className="text-sm text-muted-foreground">Class {selected.class} · {selected.board || "—"} · {selected.branch_name || "—"} · {selected.batch || "—"} · {selected.course_name}</p></CardHeader>
       <CardContent className="space-y-5">
-        {(!selected.fee_account_id || !selected.fee_structure_id) && <div className="grid gap-3 sm:grid-cols-[1fr_auto]"><div className="space-y-1"><Label>{selected.fee_account_id ? "Select course & link fee structure" : "Select course fee structure"}</Label><NativeSelect value={feeStructureId} onValueChange={setFeeStructureId} options={matchingStructures.map(fs => ({ value: fs.id, label: fs.course_name + " — " + money(fs.fee_amount) }))} placeholder="Choose matching fee structure" /></div><div className="flex items-end"><Button onClick={() => void applyStructure()} disabled={saving || !feeStructureId}>Apply fee structure</Button></div></div>}
+        <div className="space-y-3 rounded-lg border p-4">
+          <h4 className="font-semibold">Academic enrolment details</h4>
+          <p className="text-sm text-muted-foreground">Complete the board for legacy records before applying a course fee. Board values are saved in uppercase for consistent matching.</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1"><Label>Board</Label><Input value={boardValue} onChange={e => { setBoardValue(e.target.value); setFeeStructureId(""); }} placeholder="CBSE / ICSE / SSC / IGCSE" /></div>
+            <div className="space-y-1"><Label>Branch</Label><NativeSelect value={branchValue} onValueChange={setBranchValue} options={branches.map(b => ({ value: b.id, label: b.name }))} placeholder="Choose branch" /></div>
+            <div className="space-y-1"><Label>Batch</Label><Input value={batchValue} onChange={e => setBatchValue(e.target.value)} placeholder="Morning / Evening" /></div>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => void saveEnrollmentDetails()} disabled={saving}>Save enrolment details</Button>
+        </div>
+        <div className="space-y-3 rounded-lg border p-4">
+          <h4 className="font-semibold">Course fee structure</h4>
+          {matchingStructures.length === 0 ? <p className="text-sm text-muted-foreground">No active fee structure matches this academic year, class and board. Complete the board above or create the approved structure in Fee Structure Setup.</p> : <div className="grid gap-3 sm:grid-cols-[1fr_auto]"><div className="space-y-1"><Label>Select course and fee</Label><NativeSelect value={feeStructureId} onValueChange={setFeeStructureId} options={matchingStructures.map(fs => ({ value: fs.id, label: fs.course_name + " — " + money(fs.fee_amount) }))} placeholder="Choose matching fee structure" /></div><div className="flex items-end"><Button onClick={() => void applyStructure()} disabled={saving || !feeStructureId}>Apply fee structure</Button></div></div>}
+        </div>
         {selected.fee_account_id && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Total fee</p><b>{money(selected.total_fee)}</b></div><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Net payable</p><b>{money(selected.net_fee)}</b></div><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Paid</p><b>{money(selected.paid)}</b></div><div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Outstanding</p><b>{money(selected.outstanding)}</b></div></div>}
         {selected.fee_account_id && <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-3 rounded-lg border p-4"><h4 className="font-semibold flex items-center gap-2"><Wallet className="h-4 w-4" />Record fee payment</h4>
