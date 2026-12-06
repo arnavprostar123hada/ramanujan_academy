@@ -139,6 +139,9 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
   const [receivables, setReceivables] = useState<ReceivableRow[]>([]);
   const [students, setStudents] = useState<StudentOption[]>([]);
   const [recentReceipts, setRecentReceipts] = useState<FinanceReceiptRow[]>([]);
+  const [editingReceiptId, setEditingReceiptId] = useState<string | null>(null);
+  const [receiptDueDateDrafts, setReceiptDueDateDrafts] = useState<Record<string, string>>({});
+  const [savingReceiptDate, setSavingReceiptDate] = useState<string | null>(null);
   const [receiptSearch, setReceiptSearch] = useState("");
   const [feeStructures, setFeeStructures] = useState<FeeStructureOption[]>([]);
   const [feeAccountCount, setFeeAccountCount] = useState(0);
@@ -350,6 +353,37 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
     });
   };
 
+  const beginReceiptDateEdit = (receipt: FinanceReceiptRow) => {
+    setEditingReceiptId(receipt.payment_id);
+    setReceiptDueDateDrafts((current) => ({
+      ...current,
+      [receipt.payment_id]: receipt.next_installment_due_date || "",
+    }));
+  };
+
+  const saveReceiptDueDate = async (receipt: FinanceReceiptRow) => {
+    const dueDate = receiptDueDateDrafts[receipt.payment_id] || null;
+    setSavingReceiptDate(receipt.payment_id);
+    const { error } = await supabase.rpc("update_fee_payment_receipt_due_date", {
+      p_payment_id: receipt.payment_id,
+      p_next_installment_due_date: dueDate,
+      p_reason: "Corrected next instalment due date on saved receipt",
+    });
+    if (error) {
+      toast({ title: "Receipt not updated", description: error.message, variant: "destructive" });
+    } else {
+      setRecentReceipts((current) => current.map((item) =>
+        item.payment_id === receipt.payment_id
+          ? { ...item, next_installment_due_date: dueDate }
+          : item
+      ));
+      setEditingReceiptId(null);
+      toast({ title: "Receipt details updated", description: "The original receipt number and payment amount were preserved. You can now print the corrected receipt." });
+      await loadFinance();
+    }
+    setSavingReceiptDate(null);
+  };
+
   const filteredReceipts = recentReceipts.filter((receipt) => {
     const query = receiptSearch.trim().toLowerCase();
     if (!query) return true;
@@ -451,7 +485,30 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
                     <td className="pr-3">{receipt.fee_type || "Fee Payment"}</td>
                     <td className="pr-3">{receipt.payment_mode || "—"}</td>
                     <td className="pr-3 text-right font-semibold whitespace-nowrap">{money(receipt.amount)}</td>
-                    <td className="pl-3 text-right"><Button size="sm" variant="outline" onClick={() => printSavedReceipt(receipt)}><Receipt className="mr-2 h-4 w-4" />Print</Button></td>
+                    <td className="pl-3 text-right">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {editingReceiptId === receipt.payment_id ? (
+                          <>
+                            <Input
+                              aria-label={`Next instalment due date for receipt ${receipt.receipt_number}`}
+                              type="date"
+                              className="w-[150px]"
+                              value={receiptDueDateDrafts[receipt.payment_id] || ""}
+                              onChange={(event) => setReceiptDueDateDrafts((current) => ({ ...current, [receipt.payment_id]: event.target.value }))}
+                            />
+                            <Button size="sm" onClick={() => void saveReceiptDueDate(receipt)} disabled={savingReceiptDate === receipt.payment_id}>
+                              {savingReceiptDate === receipt.payment_id ? "Saving…" : "Save"}
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => setEditingReceiptId(null)} disabled={savingReceiptDate === receipt.payment_id}>Cancel</Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button size="sm" variant="outline" onClick={() => beginReceiptDateEdit(receipt)}>Edit due date</Button>
+                            <Button size="sm" variant="outline" onClick={() => printSavedReceipt(receipt)}><Receipt className="mr-2 h-4 w-4" />Print</Button>
+                          </>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}</tbody>
               </table>
