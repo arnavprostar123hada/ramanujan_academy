@@ -212,7 +212,7 @@ export function AcademicYearFeeManagement() {
   };
 
   const createFeeStructure = async () => {
-    if (!structureForm.academic_year.trim() || !structureForm.class_name.trim() || !structureForm.board.trim() || !structureForm.course_name.trim() || Number(structureForm.fee_amount) <= 0 || !structureForm.effective_from) {
+    if (!structureForm.academic_year.trim() || !structureForm.class_name.trim() || !structureForm.board.trim() || !structureForm.course_name.trim() || Number(structureForm.fee_amount) <= 0 || !structureForm.effective_from || (structureForm.effective_to && structureForm.effective_to < structureForm.effective_from)) {
       toast({ title: "Complete the fee structure details", description: "Academic year, class, board, course, fee and effective date are required.", variant: "destructive" });
       return;
     }
@@ -227,6 +227,7 @@ export function AcademicYearFeeManagement() {
       effective_from: structureForm.effective_from,
       effective_to: structureForm.effective_to || null,
       is_active: true,
+      created_by: (await supabase.auth.getUser()).data.user?.id || null,
     });
     if (error) {
       toast({ title: "Fee structure not created", description: error.message, variant: "destructive" });
