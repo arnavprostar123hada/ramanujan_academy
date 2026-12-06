@@ -93,13 +93,19 @@ function receiptAmountInWords(value: number): string {
 
 function renderFeeReceipt(
   printWindow: Window | null,
-  data: { receiptNumber: string; date: string; studentId: string; studentName: string; studentClass: string; board?: string | null; parentName?: string | null; academicYear?: string | null; amount: number; feeType: string; paymentMode: string; referenceNumber?: string; cashBank?: string; nextInstallmentDueDate?: string | null }
+  data: { receiptNumber: string; date: string; studentId: string; studentName: string; studentClass: string; board?: string | null; parentName?: string | null; academicYear?: string | null; amount: number; feeType: string; paymentMode: string; referenceNumber?: string; cashBank?: string; nextInstallmentDueDate?: string | null; totalFee?: number | null; scholarship?: number | null; discount?: number | null; netFee?: number | null; cumulativePaid?: number | null; outstanding?: number | null }
 ) {
   if (!printWindow || printWindow.closed) {
     window.alert("Payment was saved, but the receipt window was blocked. Allow pop-ups and try printing the receipt again.");
     return;
   }
   const amount = Number(data.amount || 0);
+  const totalFee = Number(data.totalFee ?? data.netFee ?? 0);
+  const scholarship = Number(data.scholarship || 0);
+  const discount = Number(data.discount || 0);
+  const netFee = Number(data.netFee ?? Math.max(0, totalFee - scholarship - discount));
+  const cumulativePaid = Number(data.cumulativePaid ?? amount);
+  const outstanding = Number(data.outstanding ?? Math.max(0, netFee - cumulativePaid));
   const money = (n: number) => new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
   const date = data.date ? new Date(data.date + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
   const feeLine = (index: number, label: string, value: number) =>
@@ -121,7 +127,14 @@ function renderFeeReceipt(
     '<section class="meta"><div class="field full"><b>Student Name:</b><span>' + escapeReceiptHtml(data.studentName) + '</span></div><div class="field"><b>Class / Course:</b><span>' + escapeReceiptHtml(data.studentClass + (data.board ? " / " + data.board : "")) + '</span></div><div class="field"><b>Roll No / Section:</b><span>—</span></div><div class="field full"><b>Parent / Guardian Name:</b><span>' + escapeReceiptHtml(data.parentName || "—") + '</span></div></section>' +
     '<table><thead><tr><th>S.No.</th><th>Fee Particulars / Description</th><th>Amount (₹)</th></tr></thead><tbody>' +
     feeLine(1, data.feeType || "Fee Payment", amount) + feeLine(2, "Tuition Fee (Monthly / Quarterly)", 0) + feeLine(3, "Examination Fee", 0) + feeLine(4, "Library / Laboratory Fee", 0) + feeLine(5, "Transport / School Bus Fee", 0) + feeLine(6, "Miscellaneous Charges", 0) +
-    '</tbody></table><section class="totals"><div class="total"><span>SUBTOTAL:</span><b>₹ ' + money(amount) + '</b></div><div class="total"><span>TAXES:</span><b>₹ 0.00</b></div><div class="total grand"><span>TOTAL PAID:</span><span>₹ ' + money(amount) + '</span></div></section>' +
+    '</tbody></table><section class="totals">' +
+    '<div class="total"><span>TOTAL COURSE FEE:</span><b>₹ ' + money(totalFee) + '</b></div>' +
+    (scholarship ? '<div class="total"><span>SCHOLARSHIP:</span><b>− ₹ ' + money(scholarship) + '</b></div>' : '') +
+    (discount ? '<div class="total"><span>DISCOUNT:</span><b>− ₹ ' + money(discount) + '</b></div>' : '') +
+    '<div class="total"><span>NET FEE PAYABLE:</span><b>₹ ' + money(netFee) + '</b></div>' +
+    '<div class="total"><span>FEES PAID TILL DATE:</span><b>₹ ' + money(cumulativePaid) + '</b></div>' +
+    '<div class="total grand"><span>BALANCE DUE:</span><span>₹ ' + money(outstanding) + '</span></div>' +
+    '<div class="total"><span>PAYMENT RECEIVED NOW:</span><b>₹ ' + money(amount) + '</b></div></section>' +
     '<section class="words"><b>AMOUNT IN WORDS</b>Rupees ' + escapeReceiptHtml(receiptAmountInWords(amount)) + ' only.</section><section class="payment"><b>PAYMENT MODE:</b><div class="modes">' + modes + '</div>' +
     '<div class="bank"><div class="field"><b>Transaction / Cheque Ref No:</b><span>' + escapeReceiptHtml(data.referenceNumber || "—") + '</span></div><div class="field"><b>Payment Date:</b><span>' + escapeReceiptHtml(date) + '</span></div><div class="field"><b>Bank Name (if applicable):</b><span>—</span></div><div class="field"><b>Cash / Bank Account:</b><span>' + escapeReceiptHtml(data.cashBank || "—") + '</span></div></div></section>' +
     '<section class="signatures"><div class="sign">Depositor&#39;s Signature</div><div class="sign">Authorised Signatory / Seal</div></section><p class="foot">Computer-generated receipt. Please retain this receipt for your records.</p></main><div class="actions"><button onclick="window.print()">Print / Save as PDF</button></div>' +
@@ -377,7 +390,16 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
         const nextDue = await (supabase as any).from("finance_enrollment_ledger").select("next_installment_due_date").eq("fee_account_id", accountId).maybeSingle();
         nextDueDate = nextDue.data?.next_installment_due_date ?? null;
       }
+      const receiptSnapshot = await (supabase as any).from("finance_receipt_register")
+        .select("total_fee,scholarship,discount,net_fee,cumulative_paid,outstanding_after_payment")
+        .eq("payment_id", (paymentRecord as any)?.payment_id).maybeSingle();
       renderFeeReceipt(receiptWindow, {
+        totalFee: receiptSnapshot.data?.total_fee ?? null,
+        scholarship: receiptSnapshot.data?.scholarship ?? 0,
+        discount: receiptSnapshot.data?.discount ?? 0,
+        netFee: receiptSnapshot.data?.net_fee ?? null,
+        cumulativePaid: receiptSnapshot.data?.cumulative_paid ?? null,
+        outstanding: receiptSnapshot.data?.outstanding_after_payment ?? null,
         nextInstallmentDueDate: nextDueDate,
         receiptNumber,
         date: feeForm.payment_date,
@@ -421,6 +443,12 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
       parentName: student?.parent_name,
       academicYear: receipt.academic_year ?? student?.academic_year,
       amount: Number(receipt.amount || 0),
+      totalFee: receipt.total_fee ?? null,
+      scholarship: receipt.scholarship ?? 0,
+      discount: receipt.discount ?? 0,
+      netFee: receipt.net_fee ?? null,
+      cumulativePaid: receipt.cumulative_paid ?? null,
+      outstanding: receipt.outstanding_after_payment ?? null,
       feeType: receipt.fee_type || "Fee Payment",
       paymentMode: receipt.payment_mode || "Cash",
       referenceNumber: receipt.reference_number || "",
