@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Camera, CheckCircle2, ClipboardCheck, Fingerprint, MessageCircle, QrCode, RefreshCw, ShieldCheck, Smartphone, UserRoundCheck, XCircle } from "lucide-react";
 import { StudentAttendanceScanner } from "@/components/StudentAttendanceScanner";
+import { FaceAttendanceTerminal } from "@/components/FaceAttendanceTerminal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -138,9 +139,10 @@ export default function AdminAttendanceHub() {
         </div>
 
         <Tabs defaultValue="qr" className="space-y-4">
-          <TabsList className="grid h-auto w-full grid-cols-3">
+          <TabsList className="grid h-auto w-full grid-cols-4">
             <TabsTrigger value="qr"><QrCode className="mr-2 h-4 w-4" />QR Attendance</TabsTrigger>
             <TabsTrigger value="consent"><ShieldCheck className="mr-2 h-4 w-4" />Face Consent</TabsTrigger>
+            <TabsTrigger value="face"><Fingerprint className="mr-2 h-4 w-4" />Face Terminal</TabsTrigger>
             <TabsTrigger value="kiosk"><Smartphone className="mr-2 h-4 w-4" />Kiosk Devices</TabsTrigger>
           </TabsList>
           <TabsContent value="qr">
@@ -174,6 +176,13 @@ export default function AdminAttendanceHub() {
               })}
               {filteredStudents.length === 0 && <Card><CardContent className="p-8 text-center text-muted-foreground">No matching students.</CardContent></Card>}
             </div>
+          </TabsContent>
+          <TabsContent value="face" className="space-y-4">
+            <Card className="border-amber-500/30">
+              <CardHeader><CardTitle className="flex items-center gap-2"><Fingerprint className="h-5 w-5" />Consent-gated biometric attendance</CardTitle><CardDescription>Face recognition runs locally in the browser. Only a face descriptor is sent to the protected Supabase functions; raw camera frames are not uploaded.</CardDescription></CardHeader>
+              <CardContent><p className="text-sm text-muted-foreground">Use only after verifying the guardian consent record. A non-biometric QR/manual attendance option remains available for every student.</p></CardContent>
+            </Card>
+            <FaceAttendanceTerminal students={students.map((student) => ({ id: student.id, name: student.name, class: student.class, consentStatus: consentByStudent.get(student.id)?.status || "not_requested" }))} />
           </TabsContent>
           <TabsContent value="kiosk" className="space-y-4">
             <Card>
