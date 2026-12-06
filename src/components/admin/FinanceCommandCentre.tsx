@@ -331,7 +331,7 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
     const student = students.find((item) => item.id === receipt.student_id);
     const nextDue = receipt.next_installment_due_date
       ? { data: { next_instalment_due_date: receipt.next_installment_due_date } }
-      : await supabase.from("finance_student_ledger").select("next_instalment_due_date").eq("student_id", receipt.student_id).maybeSingle();
+      : await (supabase as any).from("finance_enrollment_ledger").select("next_installment_due_date").eq("fee_account_id", receipt.fee_account_id).maybeSingle();
     renderFeeReceipt(printWindow, {
       nextInstallmentDueDate: nextDue.data?.next_instalment_due_date ?? null,
       receiptNumber: receipt.receipt_number || "RA—",
@@ -527,7 +527,7 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
             <CardHeader><CardTitle>Record Fee Collection</CardTitle></CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-2">
               <div><Label>Student</Label><NativeSelect options={students.map(s => ({ value: s.id, label: `${s.name} — Class ${s.class}` }))} value={feeForm.student_id} onValueChange={(value) => setFeeForm(f => ({ ...f, student_id: value, fee_structure_id: "" }))} placeholder="Select student" /></div>
-              <div><Label>Fee Structure (needed if no fee account exists)</Label><NativeSelect options={feeStructures.filter(fs => { const student = students.find(s => s.id === feeForm.student_id); return !!student && fs.class === student.class && (fs.board === "Any" || fs.board === student.board); }).map(fs => ({ value: fs.id, label: `${fs.course_name} — ₹${Number(fs.fee_amount).toLocaleString("en-IN")}` }))} value={feeForm.fee_structure_id} onValueChange={(value) => setFeeForm(f => ({ ...f, fee_structure_id: value }))} placeholder="Select course fee structure" /></div>
+              <div><Label>Fee Structure (needed if no fee account exists)</Label><NativeSelect options={feeStructures.filter(fs => { const student = students.find(s => s.id === feeForm.student_id); return !!student && fs.academic_year === (student.academic_year || "2026-27") && fs.class === student.class && (fs.board === "Any" || fs.board === student.board); }).map(fs => ({ value: fs.id, label: `${fs.course_name} — ₹${Number(fs.fee_amount).toLocaleString("en-IN")}` }))} value={feeForm.fee_structure_id} onValueChange={(value) => setFeeForm(f => ({ ...f, fee_structure_id: value }))} placeholder="Select course fee structure" /></div>
               <div><Label>Amount (₹)</Label><Input type="number" min="1" value={feeForm.amount} onChange={(e) => setFeeForm(f => ({ ...f, amount: e.target.value }))} /></div>
               <div><Label>Payment Date</Label><Input type="date" value={feeForm.payment_date} onChange={(e) => setFeeForm(f => ({ ...f, payment_date: e.target.value }))} /></div>
               <div><Label>Fee Type</Label><NativeSelect options={["Tuition Fee","Admission Fee","Exam Fee","Other Fee"].map(v => ({ value:v,label:v }))} value={feeForm.fee_type} onValueChange={(value) => setFeeForm(f => ({ ...f, fee_type:value }))} /></div>
