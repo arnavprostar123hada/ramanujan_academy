@@ -395,6 +395,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
     subjects: [] as string[],
   });
   const [editCourseOptions, setEditCourseOptions] = useState<string[]>([]);
+  const [editSubjectOptions, setEditSubjectOptions] = useState<string[]>(STUDENT_SUBJECT_OPTIONS);
 
   // New teacher form state
   const [newTeacher, setNewTeacher] = useState({
@@ -1276,6 +1277,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
       subjects: [],
     });
     setEditCourseOptions([]);
+    setEditSubjectOptions(STUDENT_SUBJECT_OPTIONS);
     setIsEditStudentOpen(true);
 
     const [feeResult, subjectResult, enrollmentResult, courseResult] = await Promise.all([
@@ -1291,12 +1293,14 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
     const currentCourse = feeResult.data?.course_name || enrollmentResult.data?.course_name || "";
     if (currentCourse && !courseNames.includes(currentCourse)) courseNames.unshift(currentCourse);
     setEditCourseOptions(courseNames);
+    const existingSubjects = [...new Set((subjectResult.data || []).map((r: any) => String(r.subject || "").trim()).filter(Boolean))];
+    setEditSubjectOptions([...new Set([...STUDENT_SUBJECT_OPTIONS, ...existingSubjects])].sort());
     setEditStudent(prev => ({
       ...prev,
       total_fee: feeResult.data ? String(feeResult.data.total_fee ?? 0) : "",
       discount: feeResult.data ? String(feeResult.data.discount ?? 0) : "0",
       course_name: currentCourse,
-      subjects: [...new Set((subjectResult.data || []).map((r: any) => String(r.subject || "").trim()).filter(Boolean))],
+      subjects: existingSubjects,
     }));
   };
 
@@ -3824,7 +3828,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
                 <div className="space-y-2">
                   <Label>Subjects enrolled</Label>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {STUDENT_SUBJECT_OPTIONS.map(subject=><label key={subject} className="flex items-center gap-2 rounded-lg border bg-background/70 p-2 text-sm">
+                    {editSubjectOptions.map(subject=><label key={subject} className="flex items-center gap-2 rounded-lg border bg-background/70 p-2 text-sm">
                       <Checkbox checked={editStudent.subjects.includes(subject)} onCheckedChange={checked=>setEditStudent(prev=>({...prev,subjects:checked?[...prev.subjects,subject]:prev.subjects.filter(s=>s!==subject)}))} />
                       <span>{subject}</span>
                     </label>)}
