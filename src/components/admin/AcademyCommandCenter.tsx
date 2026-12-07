@@ -31,7 +31,6 @@ interface Props {
 }
 
 const todayKey = () => new Date().toLocaleDateString("en-CA");
-const money = (value: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(value);
 
 export function AcademyCommandCenter({
   isOwner, students, leads, attendance, tests, testResults, feeDueStudents,
@@ -194,7 +193,7 @@ export function AcademyCommandCenter({
         <Button onClick={() => onNavigate("walk-in-enquiries")}><Plus className="mr-2 h-4 w-4" /> New enquiry</Button>
         <Button variant="outline" onClick={() => onNavigate("students")}><GraduationCap className="mr-2 h-4 w-4" /> Student register</Button>
         <Button variant="outline" onClick={() => onNavigate("finance")}><IndianRupee className="mr-2 h-4 w-4" /> Finance centre</Button>
-        <Button variant="outline" onClick={() => onNavigate("communications")}><MessageCircle className="mr-2 h-4 w-4" /> Communication</Button>
+        <Button variant="outline" onClick={() => onNavigate("messages")}><MessageCircle className="mr-2 h-4 w-4" /> Communication</Button>
       </div>
     </div>
   );
