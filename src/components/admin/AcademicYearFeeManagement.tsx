@@ -99,6 +99,9 @@ export function AcademicYearFeeManagement() {
   const [studentLookup, setStudentLookup] = useState("");
   const [structureSearch, setStructureSearch] = useState("");
   const [structureYear, setStructureYear] = useState("All");
+  const [newBranchName, setNewBranchName] = useState("");
+  const [newBranchCode, setNewBranchCode] = useState("");
+  const [savingBranch, setSavingBranch] = useState(false);
   const [year, setYear] = useState(currentYear);
   const [branch, setBranch] = useState("All");
   const [selectedId, setSelectedId] = useState("");
@@ -227,6 +230,27 @@ export function AcademicYearFeeManagement() {
       return;
     }
     setReceipts((result.data as Receipt[]) || []);
+  };
+
+  const createBranch = async () => {
+    const name = newBranchName.trim();
+    const code = newBranchCode.trim().toUpperCase();
+    if (!name) { toast({ title: "Enter a branch name", variant: "destructive" }); return; }
+    if (branches.some(b => b.name.trim().toLowerCase() === name.toLowerCase() || (code && (b.code || "").trim().toUpperCase() === code))) {
+      toast({ title: "Branch already exists", description: "Choose the existing branch instead of creating a duplicate.", variant: "destructive" });
+      return;
+    }
+    setSavingBranch(true);
+    const { data, error } = await supabase.from("branches").insert({ name, code: code || null, active: true }).select("id,name,code").single();
+    if (error) toast({ title: "Branch not created", description: error.message, variant: "destructive" });
+    else {
+      setBranches(current => [...current, data as Branch].sort((a,b)=>a.name.localeCompare(b.name)));
+      setEnrolment(current => ({ ...current, branch_id: data.id }));
+      setBranchValue(data.id);
+      setNewBranchName(""); setNewBranchCode("");
+      toast({ title: "New branch created", description: name + " is now available for enrolments." });
+    }
+    setSavingBranch(false);
   };
 
   const createEnrolment = async () => {
@@ -466,7 +490,7 @@ export function AcademicYearFeeManagement() {
         <div className="space-y-1"><Label>Academic year</Label><Input value={enrolment.academic_year} onChange={e => setEnrolment(f => ({ ...f, academic_year: e.target.value }))} placeholder="2027-28" /></div>
         <div className="space-y-1"><Label>Class / Standard</Label><Input value={enrolment.class_name} onChange={e => setEnrolment(f => ({ ...f, class_name: e.target.value }))} placeholder="10" /></div>
         <div className="space-y-1"><Label>Board</Label><Input value={enrolment.board} onChange={e => setEnrolment(f => ({ ...f, board: e.target.value }))} placeholder="CBSE / ICSE / SSC" /></div>
-        <div className="space-y-1"><Label>Branch</Label><NativeSelect value={enrolment.branch_id} onValueChange={v => setEnrolment(f => ({ ...f, branch_id: v }))} options={branches.map(b => ({ value: b.id, label: b.name }))} placeholder="Choose branch" /></div>
+        <div className="space-y-1"><Label>Branch</Label><NativeSelect value={enrolment.branch_id} onValueChange={v => setEnrolment(f => ({ ...f, branch_id: v }))} options={branches.map(b => ({ value: b.id, label: b.name }))} placeholder="Choose branch" /><div className="grid grid-cols-[1fr_100px_auto] gap-1"><Input value={newBranchName} onChange={e=>setNewBranchName(e.target.value)} placeholder="New branch name"/><Input value={newBranchCode} onChange={e=>setNewBranchCode(e.target.value)} placeholder="Code"/><Button type="button" size="sm" variant="outline" disabled={savingBranch||!newBranchName.trim()} onClick={()=>void createBranch()}>{savingBranch?"Saving…":"Add"}</Button></div><p className="text-xs text-muted-foreground">Create a branch here and select it for this admission.</p></div>
         <div className="space-y-1"><Label>Batch</Label><Input value={enrolment.batch} onChange={e => setEnrolment(f => ({ ...f, batch: e.target.value }))} placeholder="Morning / Evening" /></div>
         <div className="space-y-1"><Label>Course</Label><Input value={enrolment.course_name} onChange={e => setEnrolment(f => ({ ...f, course_name: e.target.value }))} placeholder="Foundation / JEE / NEET" /></div>
         <div className="space-y-1"><Label>Admission date</Label><Input type="date" value={enrolment.admission_date} onChange={e => setEnrolment(f => ({ ...f, admission_date: e.target.value }))} /></div>
