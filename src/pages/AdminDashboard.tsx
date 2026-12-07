@@ -284,6 +284,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
   const { toast } = useToast();
   const [submissions, setSubmissions] = useState<ContactSubmission[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
+  const [branches, setBranches] = useState<{id:string;name:string;code:string|null;active:boolean}[]>([]);
   const [student360Target, setStudent360Target] = useState<Student | null>(null);
   const [payments, setPayments] = useState<StudentPayment[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -365,6 +366,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
     name: "",
     email: "",
     phone: "",
+    branch_id: "",
     class: "",
     batch: "",
     board: "",
@@ -490,6 +492,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
         enquiriesData,
         zoomData,
         leadsData,
+        branchesData,
       ] = await Promise.all([
         load(supabase.from("contact_submissions").select("*").order("created_at", { ascending: false })),
         load(supabase.from("students").select("*").order("created_at", { ascending: false })),
@@ -505,10 +508,12 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
         load(supabase.from("enquiries").select("*").order("created_at", { ascending: false })),
         load(supabase.from("zoom_links").select("*").order("created_at", { ascending: false })),
         load(supabase.from("leads").select("id,name,phone,class,batch,board,source,stage,priority,next_follow_up_at,created_at,expected_fee").order("created_at", { ascending: false })),
+        load(supabase.from("branches").select("id,name,code,active").eq("active", true).order("name")),
       ]);
 
       setSubmissions((submissionsData ?? []) as ContactSubmission[]);
       setStudents((studentsData ?? []) as Student[]);
+      setBranches((branchesData ?? []) as {id:string;name:string;code:string|null;active:boolean}[]);
       setPayments((paymentsData ?? []) as StudentPayment[]);
       setAnnouncements((announcementsData ?? []) as Announcement[]);
       setStudentConcerns((concernsData ?? []) as StudentConcern[]);
@@ -627,8 +632,8 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
       return;
     }
     
-    if (!newStudent.name || !newStudent.phone || !newStudent.class) {
-      toast({ title: "Missing fields", description: "Please fill name, phone, and class", variant: "destructive" });
+    if (!newStudent.name || !newStudent.phone || !newStudent.class || !newStudent.branch_id) {
+      toast({ title: "Missing fields", description: "Please fill name, phone, class and admission branch.", variant: "destructive" });
       return;
     }
 
@@ -661,6 +666,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
           name: newStudent.name,
           email: newStudent.email || null,
           phone: newStudent.phone,
+          branch_id: newStudent.branch_id || null,
           class: newStudent.class,
           batch: newStudent.batch || null,
           board: newStudent.board || null,
@@ -678,6 +684,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
           .from("fee_accounts")
           .insert({
             student_id: addedStudent.id,
+            branch_id: newStudent.branch_id || null,
             total_fee: grossFee,
             scholarship: 0,
             discount,
@@ -696,7 +703,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
       }
 
       setStudents([addedStudent, ...students]);
-      setNewStudent({ name: "", email: "", phone: "", class: "", batch: "", board: "", parent_name: "", student_type: "offline", agreed_fee: "", extra_subject_fee: "0", discount: "0", installment1_amount: "", installment1_due: "", installment2_amount: "", installment2_due: "", installment3_amount: "", installment3_due: "", installment4_amount: "", installment4_due: "" });
+      setNewStudent({ name: "", email: "", phone: "", branch_id: "", class: "", batch: "", board: "", parent_name: "", student_type: "offline", agreed_fee: "", extra_subject_fee: "0", discount: "0", installment1_amount: "", installment1_due: "", installment2_amount: "", installment2_due: "", installment3_amount: "", installment3_due: "", installment4_amount: "", installment4_due: "" });
       setIsAddStudentOpen(false);
       setNewlyAddedStudent(addedStudent);
     } catch (error) {
@@ -1766,6 +1773,11 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
                             onChange={(e) => setNewStudent({ ...newStudent, parent_name: e.target.value })}
                             placeholder="Enter parent name"
                           />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Admission Branch *</Label>
+                          <NativeSelect value={newStudent.branch_id} onValueChange={(v)=>setNewStudent({...newStudent,branch_id:v})} options={branches.map(b=>({value:b.id,label:b.name+(b.code?" · "+b.code:"")}))} placeholder="Select admission branch" />
+                          {branches.length===0 && <p className="text-xs text-destructive">Create an active branch in Finance → Academic Year Management before adding admissions.</p>}
                         </div>
                         <div className="space-y-2">
                           <Label>Student Type</Label>
