@@ -99,6 +99,7 @@ import StudentAIHistory from "@/components/admin/StudentAIHistory";
 import { StudentAttendanceScanner } from "@/components/StudentAttendanceScanner";
 import { AcademyCommandCenter } from "@/components/admin/AcademyCommandCenter";
 import { Student360Profile } from "@/components/admin/Student360Profile";
+import { StudentMaster } from "@/components/admin/StudentMaster";
 
 interface ContactSubmission {
   id: string;
@@ -1425,6 +1426,10 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
                     <Badge variant="destructive" className="ml-1 h-5 px-1.5">{studentsWithFeeDue.length}</Badge>
                   )}
                 </TabsTrigger>
+                <TabsTrigger value="student-master" className="gap-1.5 data-[state=active]:bg-blue-600 data-[state=active]:text-white">
+                  <Users className="w-4 h-4" />
+                  <span className="hidden sm:inline">Student Master</span>
+                </TabsTrigger>
                 <TabsTrigger value="teachers" className="gap-1.5 data-[state=active]:bg-blue-500 data-[state=active]:text-white">
                   <UserCheck className="w-4 h-4" />
                   <span className="hidden sm:inline">Teachers</span>
@@ -1694,6 +1699,11 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
                 </CardContent>
               </Card>
             </motion.div>
+          </TabsContent>
+
+          {/* Permanent searchable Student Master */}
+          <TabsContent value="student-master">
+            <StudentMaster onOpenStudent={(student) => setStudent360Target({ ...student, phone: student.phone || "" })} />
           </TabsContent>
 
           {/* Students Tab */}
