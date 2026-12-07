@@ -39,6 +39,13 @@ const today = () => new Date().toISOString().slice(0, 10);
 const money = (value: unknown) => "₹" + Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const escapeHtml = (value: unknown) => String(value ?? "—").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c));
 
+function printFeeStructureRegister(rows: FeeStructure[]) {
+  const w=window.open("", "_blank", "width=1100,height=800");
+  if(!w) return;
+  const body=rows.map(r=>"<tr><td>"+escapeHtml(r.academic_year)+"</td><td>"+escapeHtml(r.class)+"</td><td>"+escapeHtml(r.board)+"</td><td>"+escapeHtml(r.course_name)+"</td><td><b>"+escapeHtml(money(r.fee_amount))+"</b></td><td>"+escapeHtml(r.effective_from)+" – "+escapeHtml(r.effective_to||"Ongoing")+"</td><td>"+(r.is_active?"Active":"Inactive")+"</td></tr>").join("");
+  w.document.write("<!doctype html><html><head><title>Ramanujan Academy Fee Catalogue</title><style>body{font:12px Arial;color:#172033;margin:24px}header{display:flex;align-items:center;gap:16px;border-bottom:3px solid #1e3a8a;padding-bottom:14px;margin-bottom:18px}header img{width:70px;height:70px;object-fit:contain}h1{margin:0;color:#1e3a8a;font-size:22px}p{margin:4px 0;color:#64748b}table{width:100%;border-collapse:collapse}th,td{padding:9px 7px;border:1px solid #dbe2ea;text-align:left}th{background:#eff4fa}.note{margin-top:18px;font-size:10px;color:#64748b}@media print{body{margin:10mm}}</style></head><body><header><img src=\""+logo+"\"><div><h1>RAMANUJAN ACADEMY</h1><b>APPROVED COURSE FEE CATALOGUE</b><p>Simplifying Your Academic Preparations</p></div></header><p>Generated on "+new Date().toLocaleDateString("en-IN")+" · "+rows.length+" fee structures</p><table><thead><tr><th>Academic year</th><th>Class</th><th>Board</th><th>Course</th><th>Fee</th><th>Effective period</th><th>Status</th></tr></thead><tbody>"+body+"</tbody></table><p class=\"note\">For admission counselling use. Confirm the current active structure and any approved student-specific scholarship or discount before making an admission offer.</p><script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>");
+  w.document.close();
+}
 function printReceipt(receipt: Receipt) {
   const win = window.open("", "_blank", "width=900,height=760");
   if (!win) return;
@@ -91,6 +98,7 @@ export function AcademicYearFeeManagement() {
   const [search, setSearch] = useState("");
   const [studentLookup, setStudentLookup] = useState("");
   const [structureSearch, setStructureSearch] = useState("");
+  const [structureYear, setStructureYear] = useState("All");
   const [year, setYear] = useState(currentYear);
   const [branch, setBranch] = useState("All");
   const [selectedId, setSelectedId] = useState("");
@@ -203,7 +211,7 @@ export function AcademicYearFeeManagement() {
   const studentMatches = students.filter(s => { const q=studentLookup.trim().toLowerCase(); return !q || [s.name,s.phone,s.access_code,s.parent_name,s.class,s.board].some(v=>String(v||"").toLowerCase().includes(q)); }).slice(0,40);
   const selectedMaster = students.find(s=>s.id===enrolment.student_id) || null;
   const existingYearCourses = selectedMaster ? ledger.filter(r=>r.student_id===selectedMaster.id && r.academic_year===enrolment.academic_year.trim()) : [];
-  const structureRows = structures.filter(fs=>(!structureSearch || [fs.academic_year,fs.class,fs.board,fs.course_name].join(" ").toLowerCase().includes(structureSearch.toLowerCase())) && (year==="All" || fs.academic_year===year));
+  const structureRows = structures.filter(fs=>(!structureSearch || [fs.academic_year,fs.class,fs.board,fs.course_name].join(" ").toLowerCase().includes(structureSearch.toLowerCase())) && (structureYear==="All" || fs.academic_year===structureYear));
   const totals = filtered.reduce((acc, row) => ({
     net: acc.net + Number(row.net_fee || 0),
     paid: acc.paid + Number(row.paid || 0),
@@ -476,6 +484,11 @@ export function AcademicYearFeeManagement() {
         <div className="space-y-1"><Label>Effective from</Label><Input type="date" value={structureForm.effective_from} onChange={e => setStructureForm(f => ({ ...f, effective_from: e.target.value }))} /></div>
         <div className="space-y-1"><Label>Effective to (optional)</Label><Input type="date" value={structureForm.effective_to} onChange={e => setStructureForm(f => ({ ...f, effective_to: e.target.value }))} /></div>
         <div className="flex items-end"><Button onClick={() => void createFeeStructure()} disabled={saving || Number(structureForm.fee_amount) <= 0}>Create fee structure</Button></div>
+      </CardContent>
+      <CardContent className="space-y-3 border-t pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-semibold">Complete fee structure register</h4><p className="text-xs text-muted-foreground">All saved structures, including inactive and historical rates. Edit loads a saved structure into the form above.</p></div><Button variant="outline" onClick={() => printFeeStructureRegister(structureRows)} disabled={!structureRows.length}><Printer className="mr-2 h-4 w-4"/>Print fee catalogue</Button></div>
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto]"><Input value={structureSearch} onChange={e=>setStructureSearch(e.target.value)} placeholder="Search year, class, board or course…"/><NativeSelect value={structureYear} onValueChange={setStructureYear} options={[{value:"All",label:"All academic years"},...years.map(y=>({value:y,label:y}))]}/></div>
+        <div className="overflow-auto rounded-lg border"><table className="w-full min-w-[900px] text-sm"><thead className="bg-muted/50"><tr className="text-left"><th className="p-3">Academic year</th><th className="p-3">Class</th><th className="p-3">Board</th><th className="p-3">Course</th><th className="p-3">Approved fee</th><th className="p-3">Effective period</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead><tbody>{structureRows.map(fs=><tr key={fs.id} className="border-t"><td className="p-3">{fs.academic_year}</td><td className="p-3">{fs.class}</td><td className="p-3">{fs.board}</td><td className="p-3 font-medium">{fs.course_name}</td><td className="p-3 font-semibold">{money(fs.fee_amount)}</td><td className="p-3">{fs.effective_from} – {fs.effective_to||"Ongoing"}</td><td className="p-3"><span className={fs.is_active?"text-emerald-700":"text-muted-foreground"}>{fs.is_active?"Active":"Inactive"}</span></td><td className="p-3"><Button size="sm" variant="outline" onClick={()=>setStructureForm({academic_year:fs.academic_year,class_name:fs.class,board:fs.board,course_name:fs.course_name,fee_amount:String(fs.fee_amount),effective_from:fs.effective_from,effective_to:fs.effective_to||""})}>Edit</Button></td></tr>)}</tbody></table>{!structureRows.length&&<p className="p-6 text-center text-sm text-muted-foreground">No fee structures match this filter.</p>}</div>
       </CardContent>
     </Card>
     <Card><CardHeader><CardTitle>Year-wise student fee ledger</CardTitle></CardHeader><CardContent>
