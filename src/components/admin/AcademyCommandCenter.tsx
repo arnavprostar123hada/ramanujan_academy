@@ -39,6 +39,8 @@ export function AcademyCommandCenter({
 }: Props) {
   const [search, setSearch] = useState("");
   const today = todayKey();
+  const activeStudentCount = students.filter(student => student.status === "active").length;
+  const archivedStudentCount = students.filter(student => student.status === "archived").length;
   const todaysAttendance = useMemo(() => attendance.filter(row => row.attendance_date === today), [attendance, today]);
   const presentToday = todaysAttendance.filter(row => ["present", "late"].includes(row.status.toLowerCase())).length;
   const dueFollowUps = useMemo(() => leads
@@ -82,7 +84,7 @@ export function AcademyCommandCenter({
           <div className="grid grid-cols-2 gap-3 self-end">
             <div className="rounded-2xl border border-white/10 bg-white/[0.08] p-4 backdrop-blur">
               <GraduationCap className="mb-3 h-5 w-5 text-cyan-300" />
-              <p className="text-3xl font-bold">{students.length}</p><p className="mt-1 text-xs text-slate-300">Student records</p>
+              <p className="text-3xl font-bold">{activeStudentCount}</p><p className="mt-1 text-xs text-slate-300">Active students · {archivedStudentCount} archived legacy</p>
             </div>
             <div className="rounded-2xl border border-white/10 bg-white/[0.08] p-4 backdrop-blur">
               <CalendarCheck className="mb-3 h-5 w-5 text-emerald-300" />
