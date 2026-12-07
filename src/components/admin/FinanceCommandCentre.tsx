@@ -250,6 +250,53 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
 
 
   const selectedFeeStudent = students.find((student) => student.id === feeForm.student_id) || null;
+  const [selectedFeeLedger, setSelectedFeeLedger] = useState<{ total_fee: number; scholarship: number; discount: number; net_fee: number; paid: number; outstanding: number } | null>(null);
+  const [feeLedgerLoading, setFeeLedgerLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadSelectedFeeLedger = async () => {
+      if (!selectedFeeStudent) {
+        setSelectedFeeLedger(null);
+        return;
+      }
+      setFeeLedgerLoading(true);
+      const year = selectedFeeStudent.academic_year || "2026-27";
+      const selectedStructure = feeStructures.find((item) => item.id === feeForm.fee_structure_id);
+      let query = (supabase as any).from("finance_enrollment_ledger")
+        .select("total_fee,scholarship,discount,net_fee,paid,outstanding")
+        .eq("student_id", selectedFeeStudent.id)
+        .eq("academic_year", year);
+      if (selectedStructure?.course_name) query = query.eq("course_name", selectedStructure.course_name);
+      const { data, error } = await query.limit(2);
+      if (cancelled) return;
+      if (error) {
+        console.error("Selected student fee summary load failed", error);
+        setSelectedFeeLedger(null);
+      } else if (data?.length === 1) {
+        const row = data[0];
+        setSelectedFeeLedger({
+          total_fee: Number(row.total_fee || 0),
+          scholarship: Number(row.scholarship || 0),
+          discount: Number(row.discount || 0),
+          net_fee: Number(row.net_fee || 0),
+          paid: Number(row.paid || 0),
+          outstanding: Number(row.outstanding || 0),
+        });
+      } else if (data?.length > 1) {
+        setSelectedFeeLedger(null);
+      } else if (selectedStructure) {
+        const total = Number(selectedStructure.fee_amount || 0);
+        setSelectedFeeLedger({ total_fee: total, scholarship: 0, discount: 0, net_fee: total, paid: 0, outstanding: total });
+      } else {
+        setSelectedFeeLedger(null);
+      }
+      setFeeLedgerLoading(false);
+    };
+    void loadSelectedFeeLedger();
+    return () => { cancelled = true; };
+  }, [selectedFeeStudent?.id, selectedFeeStudent?.academic_year, feeForm.fee_structure_id, feeStructures]);
+
   const matchingFeeStructures = feeStructures.filter((structure) => {
     if (!selectedFeeStudent) return false;
     const studentYear = (selectedFeeStudent.academic_year || "2026-27").trim();
@@ -695,7 +742,21 @@ export function FinanceCommandCentre({ mode = "admin" }: { mode?: "owner" | "adm
                 {feeForm.student_id && matchingFeeStructures.length > 0 && <Button type="button" size="sm" variant="outline" onClick={() => openFeeStructureEditor(matchingFeeStructures.find(fs => fs.id === feeForm.fee_structure_id) || matchingFeeStructures[0])}><Pencil className="mr-1 h-4 w-4" />Change / edit fee structure</Button>}
                 {feeStructureEditorOpen && <div className="space-y-3 rounded-xl border bg-muted/30 p-4"><div className="flex items-center justify-between"><div className="font-semibold">{editingFeeStructureId ? "Edit fee structure" : "Create fee structure"}</div><Button type="button" size="icon" variant="ghost" onClick={() => setFeeStructureEditorOpen(false)}><X className="h-4 w-4" /></Button></div><div className="grid gap-3 sm:grid-cols-2"><div><Label>Academic year</Label><Input value={feeStructureDraft.academic_year} onChange={e => setFeeStructureDraft(d => ({ ...d, academic_year: e.target.value }))} placeholder="2026-27" /></div><div><Label>Class</Label><Input value={feeStructureDraft.class_name} onChange={e => setFeeStructureDraft(d => ({ ...d, class_name: e.target.value }))} placeholder="10th" /></div><div><Label>Board</Label><NativeSelect value={feeStructureDraft.board} onValueChange={value => setFeeStructureDraft(d => ({ ...d, board: value }))} options={["Any","CBSE","ICSE","SSC","IGCSE"].map(value => ({ value, label: value }))} /></div><div><Label>Course name</Label><Input value={feeStructureDraft.course_name} onChange={e => setFeeStructureDraft(d => ({ ...d, course_name: e.target.value }))} placeholder="Foundation / Maths & Science / JEE" /></div><div><Label>Total course fee (₹)</Label><Input type="number" min="1" value={feeStructureDraft.fee_amount} onChange={e => setFeeStructureDraft(d => ({ ...d, fee_amount: e.target.value }))} placeholder="Enter approved fee" /></div><div><Label>Effective from</Label><Input type="date" value={feeStructureDraft.effective_from} onChange={e => setFeeStructureDraft(d => ({ ...d, effective_from: e.target.value }))} /></div></div><div className="flex flex-wrap gap-2"><Button type="button" onClick={() => void saveFeeStructure()} disabled={savingStructure}>{savingStructure ? "Saving…" : "Save fee structure"}</Button><Button type="button" variant="outline" onClick={() => setFeeStructureEditorOpen(false)}>Cancel</Button></div></div>}
               </div>
-              <div><Label>Amount (₹)</Label><Input type="number" min="1" value={feeForm.amount} onChange={(e) => setFeeForm(f => ({ ...f, amount: e.target.value }))} /></div>
+              {selectedFeeStudent && <div className="md:col-span-2 rounded-xl border bg-slate-50 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div><p className="font-semibold">Student Fee Summary</p><p className="text-xs text-muted-foreground">{selectedFeeStudent.name} · Class {selectedFeeStudent.class} · {selectedFeeStudent.academic_year || "2026-27"}</p></div>
+                  {feeLedgerLoading && <span className="text-xs text-muted-foreground">Updating balance…</span>}
+                </div>
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <div className="rounded-lg bg-white p-3"><p className="text-xs text-muted-foreground">Total fee</p><p className="mt-1 text-xl font-bold">{money(selectedFeeLedger?.total_fee ?? 0)}</p></div>
+                  <div className="rounded-lg bg-white p-3"><p className="text-xs text-muted-foreground">Total paid</p><p className="mt-1 text-xl font-bold text-emerald-700">{money(selectedFeeLedger?.paid ?? 0)}</p></div>
+                  <div className="rounded-lg bg-white p-3"><p className="text-xs text-muted-foreground">Remaining balance</p><p className="mt-1 text-xl font-bold text-rose-700">{money(selectedFeeLedger?.outstanding ?? 0)}</p></div>
+                  <div className="rounded-lg bg-white p-3"><p className="text-xs text-muted-foreground">Scholarship / discount</p><p className="mt-1 text-xl font-bold">{money(Number(selectedFeeLedger?.scholarship || 0) + Number(selectedFeeLedger?.discount || 0))}</p></div>
+                </div>
+                {!feeLedgerLoading && !selectedFeeLedger && <p className="mt-3 text-sm text-amber-700">Fee account not found for this academic year. Select or create the correct fee structure to initialise the student's balance.</p>}
+                {selectedFeeLedger && <p className="mt-3 text-xs text-muted-foreground">Remaining balance = net fee payable − total fees paid. The payment amount below records only today's collection.</p>}
+              </div>}
+              <div><Label>Amount (₹)</Label><Input type="number" min="1" max={selectedFeeLedger?.outstanding ?? undefined} value={feeForm.amount} onChange={(e) => setFeeForm(f => ({ ...f, amount: e.target.value }))} /></div>
               <div><Label>Payment Date</Label><Input type="date" value={feeForm.payment_date} onChange={(e) => setFeeForm(f => ({ ...f, payment_date: e.target.value }))} /></div>
               <div><Label>Next Instalment Due Date (optional)</Label><Input type="date" value={feeForm.next_installment_due_date} onChange={(e) => setFeeForm(f => ({ ...f, next_installment_due_date: e.target.value }))} /></div>
               <div><Label>Fee Type</Label><NativeSelect options={["Tuition Fee","Admission Fee","Exam Fee","Other Fee"].map(v => ({ value:v,label:v }))} value={feeForm.fee_type} onValueChange={(value) => setFeeForm(f => ({ ...f, fee_type:value }))} /></div>
