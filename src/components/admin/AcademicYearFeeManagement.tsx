@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, CheckCircle2, FileText, Plus, Printer, RefreshCw, Search, Wallet } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -99,6 +99,9 @@ export function AcademicYearFeeManagement() {
   const [studentLookup, setStudentLookup] = useState("");
   const [structureSearch, setStructureSearch] = useState("");
   const [structureYear, setStructureYear] = useState("All");
+  const [editingFeeStructureId, setEditingFeeStructureId] = useState<string | null>(null);
+  const [editingFeeStructureActive, setEditingFeeStructureActive] = useState(true);
+  const structureFormRef = useRef<HTMLDivElement>(null);
   const [newBranchName, setNewBranchName] = useState("");
   const [newBranchCode, setNewBranchCode] = useState("");
   const [savingBranch, setSavingBranch] = useState(false);
@@ -275,29 +278,42 @@ export function AcademicYearFeeManagement() {
     setSaving(false);
   };
 
+  const resetFeeStructureEditor = () => {
+    setEditingFeeStructureId(null);
+    setEditingFeeStructureActive(true);
+    setStructureForm({ academic_year: currentYear, class_name: "", board: "CBSE", course_name: "Full Course", fee_amount: "", effective_from: today(), effective_to: "" });
+  };
+
+  const openFeeStructureEditor = (fs: FeeStructure) => {
+    setEditingFeeStructureId(fs.id);
+    setEditingFeeStructureActive(fs.is_active);
+    setStructureForm({ academic_year: fs.academic_year, class_name: fs.class, board: fs.board, course_name: fs.course_name, fee_amount: String(fs.fee_amount), effective_from: fs.effective_from, effective_to: fs.effective_to || "" });
+    requestAnimationFrame(() => structureFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    toast({ title: "Fee structure loaded", description: "Edit the fields above and select Save changes." });
+  };
+
   const createFeeStructure = async () => {
     if (!structureForm.academic_year.trim() || !structureForm.class_name.trim() || !structureForm.board.trim() || !structureForm.course_name.trim() || Number(structureForm.fee_amount) <= 0 || !structureForm.effective_from || (structureForm.effective_to && structureForm.effective_to < structureForm.effective_from)) {
-      toast({ title: "Complete the fee structure details", description: "Academic year, class, board, course, fee and effective date are required.", variant: "destructive" });
+      toast({ title: "Complete the fee structure details", description: "Academic year, class, board, course, fee and a valid effective period are required.", variant: "destructive" });
       return;
     }
     setSaving(true);
-    const { error } = await supabase.from("fee_structures").upsert({
-      academic_year: structureForm.academic_year.trim(),
-      class: structureForm.class_name.trim(),
+    const payload = {
+      academic_year: structureForm.academic_year.trim(), class: structureForm.class_name.trim(),
       board: structureForm.board.trim().toUpperCase() === "ANY" ? "Any" : structureForm.board.trim().toUpperCase(),
-      course_name: structureForm.course_name.trim(),
-      fee_amount: Number(structureForm.fee_amount),
-      currency: "INR",
-      effective_from: structureForm.effective_from,
-      effective_to: structureForm.effective_to || null,
-      is_active: true,
+      course_name: structureForm.course_name.trim(), fee_amount: Number(structureForm.fee_amount),
+      currency: "INR", effective_from: structureForm.effective_from, effective_to: structureForm.effective_to || null,
+      is_active: editingFeeStructureId ? editingFeeStructureActive : true,
       created_by: (await supabase.auth.getUser()).data.user?.id || null,
-    }, { onConflict: "academic_year,class,board,course_name" });
-    if (error) {
-      toast({ title: "Fee structure not saved", description: error.message, variant: "destructive" });
+    };
+    const result = editingFeeStructureId
+      ? await supabase.from("fee_structures").update(payload).eq("id", editingFeeStructureId).select("id").single()
+      : await supabase.from("fee_structures").upsert(payload, { onConflict: "academic_year,class,board,course_name" }).select("id").single();
+    if (result.error) {
+      toast({ title: editingFeeStructureId ? "Fee structure update failed" : "Fee structure not saved", description: result.error.message, variant: "destructive" });
     } else {
-      toast({ title: "Fee structure saved", description: "A matching existing structure was updated; otherwise a new structure was created." });
-      setStructureForm(f => ({ ...f, fee_amount: "", effective_to: "" }));
+      toast({ title: editingFeeStructureId ? "Fee structure updated" : "Fee structure created", description: editingFeeStructureId ? "The selected saved record was updated. Existing admission agreements and receipts are not rewritten." : "The structure is now available for admissions." });
+      resetFeeStructureEditor();
       await load();
     }
     setSaving(false);
@@ -498,7 +514,7 @@ export function AcademicYearFeeManagement() {
         <div className="sm:col-span-2 xl:col-span-4"><Button onClick={()=>void createEnrolment()} disabled={saving||!enrolment.student_id||existingYearCourses.some(r=>r.course_name.trim().toLowerCase()===enrolment.course_name.trim().toLowerCase())}><Plus className="mr-2 h-4 w-4"/>Create enrolment</Button><p className="mt-2 text-xs text-muted-foreground">This creates an academic-year enrolment for an existing student; it does not create a duplicate student master record. One enrolment per course per academic year.</p></div>
       </CardContent>
     </Card>
-    <Card><CardHeader><CardTitle className="flex items-center gap-2"><Wallet className="h-5 w-5" />Fee structure setup</CardTitle><p className="text-sm text-muted-foreground">Create fee structures for each academic year, class, board and course. Use this for missing classes such as 11th and 12th; enter the academy-approved fee amount.</p></CardHeader>
+    <Card ref={structureFormRef}><CardHeader><CardTitle className="flex items-center gap-2"><Wallet className="h-5 w-5" />Fee structure setup</CardTitle><p className="text-sm text-muted-foreground">Create fee structures for each academic year, class, board and course. Use this for missing classes such as 11th and 12th; enter the academy-approved fee amount.</p></CardHeader>
       <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="space-y-1"><Label>Academic year</Label><Input value={structureForm.academic_year} onChange={e => setStructureForm(f => ({ ...f, academic_year: e.target.value }))} placeholder="2026-27" /></div>
         <div className="space-y-1"><Label>Class / Standard</Label><Input value={structureForm.class_name} onChange={e => setStructureForm(f => ({ ...f, class_name: e.target.value }))} placeholder="11th / 12th" /></div>
@@ -507,12 +523,12 @@ export function AcademicYearFeeManagement() {
         <div className="space-y-1"><Label>Fee amount (₹)</Label><Input type="number" min="1" value={structureForm.fee_amount} onChange={e => setStructureForm(f => ({ ...f, fee_amount: e.target.value }))} placeholder="Enter approved fee" /></div>
         <div className="space-y-1"><Label>Effective from</Label><Input type="date" value={structureForm.effective_from} onChange={e => setStructureForm(f => ({ ...f, effective_from: e.target.value }))} /></div>
         <div className="space-y-1"><Label>Effective to (optional)</Label><Input type="date" value={structureForm.effective_to} onChange={e => setStructureForm(f => ({ ...f, effective_to: e.target.value }))} /></div>
-        <div className="flex items-end"><Button onClick={() => void createFeeStructure()} disabled={saving || Number(structureForm.fee_amount) <= 0}>Create fee structure</Button></div>
+        <div className="flex items-end gap-2"><Button onClick={() => void createFeeStructure()} disabled={saving || Number(structureForm.fee_amount) <= 0}>{saving ? "Saving…" : editingFeeStructureId ? "Save changes" : "Create fee structure"}</Button>{editingFeeStructureId && <Button type="button" variant="outline" onClick={resetFeeStructureEditor} disabled={saving}>Cancel edit</Button>}</div>{editingFeeStructureId && <p className="sm:col-span-2 xl:col-span-4 text-sm text-amber-700">Editing an existing fee structure. Saving updates this record only; existing admission agreements and issued receipts remain unchanged.</p>}
       </CardContent>
       <CardContent className="space-y-3 border-t pt-4">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h4 className="font-semibold">Complete fee structure register</h4><p className="text-xs text-muted-foreground">All saved structures, including inactive and historical rates. Edit loads a saved structure into the form above.</p></div><Button variant="outline" onClick={() => printFeeStructureRegister(structureRows)} disabled={!structureRows.length}><Printer className="mr-2 h-4 w-4"/>Print fee catalogue</Button></div>
         <div className="grid gap-2 sm:grid-cols-[1fr_auto]"><Input value={structureSearch} onChange={e=>setStructureSearch(e.target.value)} placeholder="Search year, class, board or course…"/><NativeSelect value={structureYear} onValueChange={setStructureYear} options={[{value:"All",label:"All academic years"},...years.map(y=>({value:y,label:y}))]}/></div>
-        <div className="overflow-auto rounded-lg border"><table className="w-full min-w-[900px] text-sm"><thead className="bg-muted/50"><tr className="text-left"><th className="p-3">Academic year</th><th className="p-3">Class</th><th className="p-3">Board</th><th className="p-3">Course</th><th className="p-3">Approved fee</th><th className="p-3">Effective period</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead><tbody>{structureRows.map(fs=><tr key={fs.id} className="border-t"><td className="p-3">{fs.academic_year}</td><td className="p-3">{fs.class}</td><td className="p-3">{fs.board}</td><td className="p-3 font-medium">{fs.course_name}</td><td className="p-3 font-semibold">{money(fs.fee_amount)}</td><td className="p-3">{fs.effective_from} – {fs.effective_to||"Ongoing"}</td><td className="p-3"><span className={fs.is_active?"text-emerald-700":"text-muted-foreground"}>{fs.is_active?"Active":"Inactive"}</span></td><td className="p-3"><Button size="sm" variant="outline" onClick={()=>setStructureForm({academic_year:fs.academic_year,class_name:fs.class,board:fs.board,course_name:fs.course_name,fee_amount:String(fs.fee_amount),effective_from:fs.effective_from,effective_to:fs.effective_to||""})}>Edit</Button></td></tr>)}</tbody></table>{!structureRows.length&&<p className="p-6 text-center text-sm text-muted-foreground">No fee structures match this filter.</p>}</div>
+        <div className="overflow-auto rounded-lg border"><table className="w-full min-w-[900px] text-sm"><thead className="bg-muted/50"><tr className="text-left"><th className="p-3">Academic year</th><th className="p-3">Class</th><th className="p-3">Board</th><th className="p-3">Course</th><th className="p-3">Approved fee</th><th className="p-3">Effective period</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead><tbody>{structureRows.map(fs=><tr key={fs.id} className="border-t"><td className="p-3">{fs.academic_year}</td><td className="p-3">{fs.class}</td><td className="p-3">{fs.board}</td><td className="p-3 font-medium">{fs.course_name}</td><td className="p-3 font-semibold">{money(fs.fee_amount)}</td><td className="p-3">{fs.effective_from} – {fs.effective_to||"Ongoing"}</td><td className="p-3"><span className={fs.is_active?"text-emerald-700":"text-muted-foreground"}>{fs.is_active?"Active":"Inactive"}</span></td><td className="p-3"><Button size="sm" variant="outline" onClick={()=>openFeeStructureEditor(fs)}>Edit</Button></td></tr>)}</tbody></table>{!structureRows.length&&<p className="p-6 text-center text-sm text-muted-foreground">No fee structures match this filter.</p>}</div>
       </CardContent>
     </Card>
     <Card><CardHeader><CardTitle>Year-wise student fee ledger</CardTitle></CardHeader><CardContent>
