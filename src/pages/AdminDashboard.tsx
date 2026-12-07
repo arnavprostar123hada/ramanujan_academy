@@ -1360,7 +1360,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
           testResults={testResults}
           feeDueStudents={studentsWithFeeDue}
           onNavigate={openDashboardTab}
-          onCollectFee={(student) => { setSelectedStudent(student); setIsPaymentOpen(true); }}
+          onCollectFee={(student) => { const fullStudent = students.find(item => item.id === student.id); if (fullStudent) { setSelectedStudent(fullStudent); setIsPaymentOpen(true); } }}
           onRefresh={fetchData}
           loading={isLoading}
         />
