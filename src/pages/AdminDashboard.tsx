@@ -122,6 +122,7 @@ interface Student {
   parent_name: string | null;
   created_at: string;
   access_code: string;
+  status: string;
 }
 
 interface Announcement {
