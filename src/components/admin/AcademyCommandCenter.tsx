@@ -10,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 
-type Student = { id: string; access_code: string; name: string; email: string | null; phone: string; class: string; batch: string | null; board: string | null; parent_name: string | null; created_at: string };
+type Student = { id: string; access_code: string; name: string; email: string | null; phone: string; class: string; batch: string | null; board: string | null; parent_name: string | null; created_at: string; status: string };
 type Lead = { id: string; name: string; phone?: string | null; class?: string | null; stage: string; priority?: string | null; next_follow_up_at?: string | null };
 type Attendance = { id: string; student_id: string; attendance_date: string; status: string };
 type Test = { id: string; title: string; subject: string; class: string; test_date: string; max_marks: number; batch?: string | null };
@@ -125,7 +125,7 @@ export function AcademyCommandCenter({
             <div className="divide-y">
               {matchingStudents.map(student => (
                 <button key={student.id} onClick={() => onOpenStudent(student)} className="flex w-full items-center justify-between gap-3 py-3 text-left hover:bg-muted/30">
-                  <span className="min-w-0"><span className="block truncate text-sm font-semibold">{student.name}</span><span className="text-xs text-muted-foreground">ID {student.access_code || student.id.slice(0,8)} · Class {student.class}{student.batch ? ` · ${student.batch}` : ""}{student.board ? ` · ${student.board}` : ""}{student.phone ? ` · ${student.phone}` : ""}</span></span>
+                  <span className="min-w-0"><span className="block truncate text-sm font-semibold">{student.name}</span><span className="text-xs text-muted-foreground">ID {student.access_code || student.id.slice(0,8)} · Class {student.class}{student.batch ? ` · ${student.batch}` : ""}{student.board ? ` · ${student.board}` : ""}{student.phone ? ` · ${student.phone}` : ""} · {student.status === "archived" ? "Archived legacy record" : "Active"}</span></span>
                   <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                 </button>
               ))}
