@@ -98,6 +98,7 @@ import { GeoAttendance } from "@/components/GeoAttendance";
 import StudentAIHistory from "@/components/admin/StudentAIHistory";
 import { StudentAttendanceScanner } from "@/components/StudentAttendanceScanner";
 import { AcademyCommandCenter } from "@/components/admin/AcademyCommandCenter";
+import { Student360Profile } from "@/components/admin/Student360Profile";
 
 interface ContactSubmission {
   id: string;
@@ -283,6 +284,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
   const { toast } = useToast();
   const [submissions, setSubmissions] = useState<ContactSubmission[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
+  const [student360Target, setStudent360Target] = useState<Student | null>(null);
   const [payments, setPayments] = useState<StudentPayment[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [studentConcerns, setStudentConcerns] = useState<StudentConcern[]>([]);
@@ -1374,10 +1376,12 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
           testResults={testResults}
           feeDueStudents={studentsWithFeeDue}
           onNavigate={openDashboardTab}
+          onOpenStudent={(student) => setStudent360Target(student)}
           onCollectFee={(student) => { const fullStudent = students.find(item => item.id === student.id); if (fullStudent) { setSelectedStudent(fullStudent); setIsPaymentOpen(true); } }}
           onRefresh={fetchData}
           loading={isLoading}
         />
+        <Student360Profile student={student360Target} open={Boolean(student360Target)} onOpenChange={(open) => { if (!open) setStudent360Target(null); }} />
 
         {/* Tabs for different sections */}
         <div id="dashboard-tabs" className="scroll-mt-24"><Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
