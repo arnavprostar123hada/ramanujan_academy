@@ -610,6 +610,20 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
 
   const handleAddStudent = async (e: React.FormEvent) => {
     e.preventDefault();
+    const normalizedName = newStudent.name.trim().toLowerCase().replace(/\s+/g, " ");
+    const normalizedPhone = newStudent.phone.replace(/\D/g, "");
+    const exactMatches = students.filter(student =>
+      student.name.trim().toLowerCase().replace(/\s+/g, " ") === normalizedName &&
+      student.phone.replace(/\D/g, "") === normalizedPhone
+    );
+    if (exactMatches.length) {
+      toast({
+        title: "Possible duplicate student record",
+        description: exactMatches.map(student => student.name + " · Student ID " + student.access_code + " · Class " + student.class).join(" | ") + ". Use the existing student record and create a new academic-year enrolment instead of creating another student.",
+        variant: "destructive",
+      });
+      return;
+    }
     
     if (!newStudent.name || !newStudent.phone || !newStudent.class) {
       toast({ title: "Missing fields", description: "Please fill name, phone, and class", variant: "destructive" });
