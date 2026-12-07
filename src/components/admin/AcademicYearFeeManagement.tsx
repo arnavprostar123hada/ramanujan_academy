@@ -11,9 +11,9 @@ import { useToast } from "@/hooks/use-toast";
 import { academicYearForDate, matchesAcademicYearScope, uniqueAcademicYears } from "@/lib/finance/academicYear";
 import logo from "@/assets/logo.jpg";
 
-type Student = { id: string; name: string; class: string; board: string | null; batch: string | null; branch_id: string | null; parent_id: string | null; academic_year: string | null; admission_date: string | null; status: string };
+type Student = { id: string; access_code: string; name: string; phone: string | null; parent_name: string | null; class: string; board: string | null; batch: string | null; branch_id: string | null; parent_id: string | null; academic_year: string | null; admission_date: string | null; status: string };
 type Branch = { id: string; name: string; code: string | null };
-type FeeStructure = { id: string; academic_year: string; class: string; board: string; course_name: string; fee_amount: number };
+type FeeStructure = { id: string; academic_year: string; class: string; board: string; course_name: string; fee_amount: number; effective_from: string; effective_to: string | null; is_active: boolean };
 type Enrollment = {
   enrollment_id: string; student_id: string; student_name: string; academic_year: string;
   branch_id: string | null; branch_name: string | null; class: string; board: string | null;
@@ -89,6 +89,8 @@ export function AcademicYearFeeManagement() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
+  const [studentLookup, setStudentLookup] = useState("");
+  const [structureSearch, setStructureSearch] = useState("");
   const [year, setYear] = useState(currentYear);
   const [branch, setBranch] = useState("All");
   const [selectedId, setSelectedId] = useState("");
@@ -119,9 +121,9 @@ export function AcademicYearFeeManagement() {
   const load = useCallback(async () => {
     setLoading(true);
     const [s, b, fs, l] = await Promise.all([
-      supabase.from("students").select("id,name,class,board,batch,branch_id,parent_id,academic_year,admission_date,status").order("name"),
+      supabase.from("students").select("id,access_code,name,phone,parent_name,class,board,batch,branch_id,parent_id,academic_year,admission_date,status").order("name"),
       supabase.from("branches").select("id,name,code").eq("active", true).order("name"),
-      supabase.from("fee_structures").select("id,academic_year,class,board,course_name,fee_amount").eq("is_active", true).order("academic_year").order("class"),
+      supabase.from("fee_structures").select("id,academic_year,class,board,course_name,fee_amount,effective_from,effective_to,is_active").order("academic_year", { ascending: false }).order("class").order("board").order("course_name"),
       (supabase as any).from("finance_enrollment_ledger").select("*").order("academic_year", { ascending: false }).order("student_name"),
     ]);
     const errors = [s.error, b.error, fs.error, l.error].filter(Boolean);
@@ -198,6 +200,10 @@ export function AcademicYearFeeManagement() {
     return () => { active = false; };
   }, [selectedStudent?.parent_id, toast]);
   const matchingStructures = structures.filter(fs => selected && fs.academic_year.trim() === selected.academic_year.trim() && fs.class.trim().toLowerCase() === selected.class.trim().toLowerCase() && (fs.board.trim().toUpperCase() === "ANY" || fs.board.trim().toUpperCase() === (selected.board || "").trim().toUpperCase()));
+  const studentMatches = students.filter(s => { const q=studentLookup.trim().toLowerCase(); return !q || [s.name,s.phone,s.access_code,s.parent_name,s.class,s.board].some(v=>String(v||"").toLowerCase().includes(q)); }).slice(0,40);
+  const selectedMaster = students.find(s=>s.id===enrolment.student_id) || null;
+  const existingYearCourses = selectedMaster ? ledger.filter(r=>r.student_id===selectedMaster.id && r.academic_year===enrolment.academic_year.trim()) : [];
+  const structureRows = structures.filter(fs=>(!structureSearch || [fs.academic_year,fs.class,fs.board,fs.course_name].join(" ").toLowerCase().includes(structureSearch.toLowerCase())) && (year==="All" || fs.academic_year===year));
   const totals = filtered.reduce((acc, row) => ({
     net: acc.net + Number(row.net_fee || 0),
     paid: acc.paid + Number(row.paid || 0),
@@ -448,7 +454,7 @@ export function AcademicYearFeeManagement() {
     </div>
     <Card><CardHeader><CardTitle className="flex items-center gap-2"><Plus className="h-5 w-5" />Create academic-year enrolment</CardTitle><p className="text-sm text-muted-foreground">A student can have a new enrolment and fee account each year without changing previous-year records.</p></CardHeader>
       <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="space-y-1"><Label>Student</Label><NativeSelect value={enrolment.student_id} onValueChange={id => { const s = students.find(x => x.id === id); setEnrolment(f => ({ ...f, student_id: id, class_name: s?.class || f.class_name, board: s?.board || f.board, branch_id: s?.branch_id || f.branch_id, batch: s?.batch || f.batch, admission_date: s?.admission_date || today() })); }} options={students.map(s => ({ value: s.id, label: s.name + " — Class " + s.class }))} placeholder="Choose student" /></div>
+        <div className="space-y-1 sm:col-span-2"><Label>Find existing student (name / phone / Student ID)</Label><Input value={studentLookup} onChange={e=>setStudentLookup(e.target.value)} placeholder="Search existing student before creating an enrolment…"/><NativeSelect value={enrolment.student_id} onValueChange={id=>{const s=students.find(x=>x.id===id);setEnrolment(f=>({...f,student_id:id,class_name:s?.class||f.class_name,board:s?.board||f.board,branch_id:s?.branch_id||f.branch_id,batch:s?.batch||f.batch,admission_date:today()}));}} options={studentMatches.map(s=>({value:s.id,label:s.name+" · "+(s.access_code||s.id.slice(0,8))+" · "+(s.phone||"No phone")+" · Class "+s.class}))} placeholder="Choose an existing student record"/></div>
         <div className="space-y-1"><Label>Academic year</Label><Input value={enrolment.academic_year} onChange={e => setEnrolment(f => ({ ...f, academic_year: e.target.value }))} placeholder="2027-28" /></div>
         <div className="space-y-1"><Label>Class / Standard</Label><Input value={enrolment.class_name} onChange={e => setEnrolment(f => ({ ...f, class_name: e.target.value }))} placeholder="10" /></div>
         <div className="space-y-1"><Label>Board</Label><Input value={enrolment.board} onChange={e => setEnrolment(f => ({ ...f, board: e.target.value }))} placeholder="CBSE / ICSE / SSC" /></div>
@@ -456,7 +462,8 @@ export function AcademicYearFeeManagement() {
         <div className="space-y-1"><Label>Batch</Label><Input value={enrolment.batch} onChange={e => setEnrolment(f => ({ ...f, batch: e.target.value }))} placeholder="Morning / Evening" /></div>
         <div className="space-y-1"><Label>Course</Label><Input value={enrolment.course_name} onChange={e => setEnrolment(f => ({ ...f, course_name: e.target.value }))} placeholder="Foundation / JEE / NEET" /></div>
         <div className="space-y-1"><Label>Admission date</Label><Input type="date" value={enrolment.admission_date} onChange={e => setEnrolment(f => ({ ...f, admission_date: e.target.value }))} /></div>
-        <div className="sm:col-span-2 xl:col-span-4"><Button onClick={() => void createEnrolment()} disabled={saving}><Plus className="mr-2 h-4 w-4" />Create enrolment</Button></div>
+        {selectedMaster && <div className="sm:col-span-2 xl:col-span-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950"><b>Existing master student selected:</b> {selectedMaster.name} · Student ID {selectedMaster.access_code||selectedMaster.id.slice(0,8)} · {selectedMaster.phone||"Phone not recorded"}. All academic years and linked records remain connected to this student ID.{existingYearCourses.length>0 && <p className="mt-2 text-amber-800"><b>Existing enrolment in {enrolment.academic_year}:</b> {existingYearCourses.map(r=>r.course_name).join(", ")}. Check before adding another course.</p>}</div>}
+        <div className="sm:col-span-2 xl:col-span-4"><Button onClick={()=>void createEnrolment()} disabled={saving||!enrolment.student_id||existingYearCourses.some(r=>r.course_name.trim().toLowerCase()===enrolment.course_name.trim().toLowerCase())}><Plus className="mr-2 h-4 w-4"/>Create enrolment</Button><p className="mt-2 text-xs text-muted-foreground">This creates an academic-year enrolment for an existing student; it does not create a duplicate student master record. One enrolment per course per academic year.</p></div>
       </CardContent>
     </Card>
     <Card><CardHeader><CardTitle className="flex items-center gap-2"><Wallet className="h-5 w-5" />Fee structure setup</CardTitle><p className="text-sm text-muted-foreground">Create fee structures for each academic year, class, board and course. Use this for missing classes such as 11th and 12th; enter the academy-approved fee amount.</p></CardHeader>
