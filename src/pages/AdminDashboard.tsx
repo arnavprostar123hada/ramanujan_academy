@@ -627,7 +627,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
     if (exactMatches.length) {
       toast({
         title: "Possible duplicate student record",
-        description: exactMatches.map(student => student.name + " · Student ID " + student.access_code + " · Class " + student.class).join(" | ") + ". Use the existing student record and create a new academic-year enrolment instead of creating another student.",
+        description: exactMatches.map(student => student.name + " · Student ID " + student.access_code + " · Class " + student.class + " · " + (student.status === "archived" ? "Archived — open the profile and restore this record before a new enrolment." : "Active — use this existing record and create a new academic-year enrolment.")).join(" | "),
         variant: "destructive",
       });
       return;
