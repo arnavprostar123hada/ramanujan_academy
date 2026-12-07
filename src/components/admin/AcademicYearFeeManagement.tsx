@@ -152,6 +152,25 @@ export function AcademicYearFeeManagement() {
   const selectedStudent = selected ? students.find(s => s.id === selected.student_id) : null;
 
   useEffect(() => {
+    let active = true;
+    if (!selected?.enrollment_id) return;
+    void (async () => {
+      const { data, error } = await (supabase as any).from("student_enrollments")
+        .select("class_timing,admission_whatsapp_number,payment_schedule_note,counselling_notes,agreed_total_fee,agreed_scholarship,agreed_discount")
+        .eq("id", selected.enrollment_id).maybeSingle();
+      if (!active || error || !data) return;
+      setClassTiming(data.class_timing || "");
+      setAdmissionWhatsapp(data.admission_whatsapp_number || selectedStudent?.phone || "");
+      setScheduleNote(data.payment_schedule_note || "");
+      setCounsellingNotes(data.counselling_notes || "");
+      setAgreedTotalFee(data.agreed_total_fee != null ? String(data.agreed_total_fee) : (selected.total_fee ? String(selected.total_fee) : ""));
+      setAgreedScholarship(String(data.agreed_scholarship ?? selected.scholarship ?? 0));
+      setAgreedDiscount(String(data.agreed_discount ?? selected.discount ?? 0));
+    })();
+    return () => { active = false; };
+  }, [selected?.enrollment_id]);
+
+  useEffect(() => {
     setBoardValue(selected?.board || "");
     setBatchValue(selected?.batch || "");
     setBranchValue(selected?.branch_id || "");
