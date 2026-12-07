@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Activity, BookOpen, CalendarCheck, FileText, IndianRupee, LockKeyhole, Printer, RefreshCw, UserRound } from "lucide-react";
+import { Activity, Archive, BookOpen, CalendarCheck, FileText, IndianRupee, LockKeyhole, Printer, RefreshCw, UserRound } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -23,6 +23,7 @@ function printAdmissionDecision(student: Student, enrollment: Row) {
 }
 export function Student360Profile({ student, open, onOpenChange }: { student: Student | null; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [loading, setLoading] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [attendance, setAttendance] = useState<Row[]>([]);
   const [enrollments, setEnrollments] = useState<Row[]>([]);
   const [subjects, setSubjects] = useState<Row[]>([]);
@@ -36,6 +37,19 @@ export function Student360Profile({ student, open, onOpenChange }: { student: St
   const [complaints, setComplaints] = useState<Row[]>([]);
   const [meetings, setMeetings] = useState<Row[]>([]);
   const [meetingAccessDenied, setMeetingAccessDenied] = useState(false);
+
+  const archiveStudent = async () => {
+    if (!student) return;
+    const reason = window.prompt("Enter the reason for archiving this incorrect student entry. The record and its linked history will be retained:");
+    if (!reason || !reason.trim()) return;
+    if (!window.confirm("Archive " + student.name + " (ID " + student.access_code + ")? It will be removed from active student lists, but its fee and attendance history will be preserved.")) return;
+    setArchiving(true);
+    const { error } = await (supabase as any).rpc("archive_student_record", { p_student_id: student.id, p_reason: reason.trim() });
+    setArchiving(false);
+    if (error) { window.alert("Could not archive this student: " + error.message); return; }
+    window.alert("Student record archived. Historical records have been preserved.");
+    onOpenChange(false);
+  };
 
   const refresh = async () => {
     if (!student) return;
@@ -88,7 +102,7 @@ export function Student360Profile({ student, open, onOpenChange }: { student: St
 
   if (!student) return null;
   return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="max-h-[92vh] max-w-6xl overflow-y-auto">
-    <DialogHeader><DialogTitle className="flex flex-wrap items-center gap-2 text-xl"><UserRound className="h-5 w-5"/>{student.name}<Badge variant="secondary">Student ID: {student.access_code}</Badge></DialogTitle><DialogDescription>One permanent student identity linking admission, academic years, attendance, tests, fees and authorised support records.</DialogDescription></DialogHeader>
+    <DialogHeader><div className="flex flex-wrap items-center justify-between gap-2"><DialogTitle className="flex flex-wrap items-center gap-2 text-xl"><UserRound className="h-5 w-5"/>{student.name}<Badge variant="secondary">Student ID: {student.access_code}</Badge></DialogTitle><Button size="sm" variant="destructive" onClick={()=>void archiveStudent()} disabled={archiving}><Archive className="mr-2 h-4 w-4"/>{archiving?"Archiving…":"Archive incorrect entry"}</Button></div><DialogDescription>One permanent student identity linking admission, academic years, attendance, tests, fees and authorised support records. Archiving retains linked history and requires a reason.</DialogDescription></DialogHeader>
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 p-3 text-sm"><span>Class {student.class} · {student.board || "Board not set"} · {student.batch || "Batch not set"}</span><span>{student.phone} {student.parent_name ? "· Parent: "+student.parent_name : ""}</span><Button size="sm" variant="outline" onClick={()=>void refresh()} disabled={loading}><RefreshCw className={"mr-2 h-4 w-4 "+(loading?"animate-spin":"")}/>Refresh record</Button></div>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Card><CardContent className="p-3"><p className="text-xs text-muted-foreground">Attendance recorded</p><p className="text-2xl font-bold">{attendancePct===null?"—":attendancePct+"%"}</p><p className="text-xs text-muted-foreground">{presentCount} present/late of {attendance.length} records</p></CardContent></Card>
