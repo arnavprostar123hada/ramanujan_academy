@@ -21,9 +21,10 @@ function printAdmissionDecision(student: Student, enrollment: Row) {
   w.document.write("<!doctype html><html><head><title>Admission Decision - "+safe(student.name)+"</title><style>body{font:13px Arial;color:#172033;margin:28px}header{border-bottom:3px solid #1e3a8a;padding-bottom:12px;margin-bottom:18px}h1{margin:0;color:#1e3a8a;font-size:22px}h2{font-size:16px;margin-top:22px}p{color:#64748b}table{width:100%;border-collapse:collapse}th,td{padding:10px;border:1px solid #dbe2ea;text-align:left;vertical-align:top}th{width:30%;background:#f1f5f9}.sign{display:flex;justify-content:space-between;margin-top:70px}.sign div{width:40%;border-top:1px solid #64748b;padding-top:8px}@media print{body{margin:12mm}}</style></head><body><header><h1>RAMANUJAN ACADEMY</h1><b>ADMISSION DECISION & FEE COMMITMENT</b><p>Simplifying Your Academic Preparations</p></header><p>Prepared on "+new Date().toLocaleDateString("en-IN")+" · This document records the terms discussed and saved for this admission.</p><table>"+html+"</table><div class=\"sign\"><div>Parent / Guardian Signature</div><div>Authorised Academy Representative</div></div><script>window.onload=()=>setTimeout(()=>window.print(),250)</script></body></html>");
   w.document.close();
 }
-export function Student360Profile({ student, open, onOpenChange }: { student: Student | null; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function Student360Profile({ student, open, onOpenChange, onRefresh }: { student: Student | null; open: boolean; onOpenChange: (open: boolean) => void; onRefresh?: () => void }) {
   const [loading, setLoading] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [attendance, setAttendance] = useState<Row[]>([]);
   const [enrollments, setEnrollments] = useState<Row[]>([]);
   const [subjects, setSubjects] = useState<Row[]>([]);
@@ -49,6 +50,18 @@ export function Student360Profile({ student, open, onOpenChange }: { student: St
     if (error) { window.alert("Could not archive this student: " + error.message); return; }
     window.alert("Student record archived. Historical records have been preserved.");
     onOpenChange(false);
+  };
+
+  const restoreStudent = async () => {
+    if (!student || student.status !== "archived") return;
+    if (!window.confirm("Restore " + student.name + " (ID " + student.access_code + ") as an active student? Existing historical fees, attendance and tests will remain unchanged. Create a new academic-year enrolment separately.")) return;
+    setRestoring(true);
+    const { error } = await (supabase as any).rpc("restore_student_record", { p_student_id: student.id });
+    setRestoring(false);
+    if (error) { window.alert("Could not restore this student: " + error.message); return; }
+    window.alert("Student restored. The permanent Student ID and all historical records are unchanged. Create a new academic-year enrolment for the current branch.");
+    onOpenChange(false);
+    onRefresh?.();
   };
 
   const refresh = async () => {
@@ -102,7 +115,7 @@ export function Student360Profile({ student, open, onOpenChange }: { student: St
 
   if (!student) return null;
   return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="max-h-[92vh] max-w-6xl overflow-y-auto">
-    <DialogHeader><div className="flex flex-wrap items-center justify-between gap-2"><DialogTitle className="flex flex-wrap items-center gap-2 text-xl"><UserRound className="h-5 w-5"/>{student.name}<Badge variant="secondary">Student ID: {student.access_code}</Badge><Badge variant={student.status === "archived" ? "destructive" : "default"}>{student.status === "archived" ? "Archived legacy record" : "Active student"}</Badge></DialogTitle><Button size="sm" variant="destructive" onClick={()=>void archiveStudent()} disabled={archiving}><Archive className="mr-2 h-4 w-4"/>{archiving?"Archiving…":"Archive incorrect entry"}</Button></div><DialogDescription>One permanent student identity linking admission, academic years, attendance, tests, fees and authorised support records. Archiving retains linked history and requires a reason.</DialogDescription></DialogHeader>
+    <DialogHeader><div className="flex flex-wrap items-center justify-between gap-2"><DialogTitle className="flex flex-wrap items-center gap-2 text-xl"><UserRound className="h-5 w-5"/>{student.name}<Badge variant="secondary">Student ID: {student.access_code}</Badge><Badge variant={student.status === "archived" ? "destructive" : "default"}>{student.status === "archived" ? "Archived legacy record" : "Active student"}</Badge></DialogTitle>{student.status === "archived" ? <Button size="sm" variant="outline" onClick={()=>void restoreStudent()} disabled={restoring}>{restoring?"Restoring…":"Restore archived student"}</Button> : <Button size="sm" variant="destructive" onClick={()=>void archiveStudent()} disabled={archiving}><Archive className="mr-2 h-4 w-4"/>{archiving?"Archiving…":"Archive incorrect entry"}</Button>}</div><DialogDescription>One permanent student identity linking admission, academic years, attendance, tests, fees and authorised support records. Archiving retains linked history and requires a reason.</DialogDescription></DialogHeader>
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 p-3 text-sm"><span>Class {student.class} · {student.board || "Board not set"} · {student.batch || "Batch not set"}</span><span>{student.phone} {student.parent_name ? "· Parent: "+student.parent_name : ""}</span><Button size="sm" variant="outline" onClick={()=>void refresh()} disabled={loading}><RefreshCw className={"mr-2 h-4 w-4 "+(loading?"animate-spin":"")}/>Refresh record</Button></div>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Card><CardContent className="p-3"><p className="text-xs text-muted-foreground">Attendance recorded</p><p className="text-2xl font-bold">{attendancePct===null?"—":attendancePct+"%"}</p><p className="text-xs text-muted-foreground">{presentCount} present/late of {attendance.length} records</p></CardContent></Card>
