@@ -1,8 +1,8 @@
 import { useState } from "react";
 import {
-  Activity, ArrowDownRight, ArrowUpRight, Bell, BookOpen, Building2, CalendarDays,
+  Activity, ArrowUpRight, Bell, BookOpen, Building2, CalendarDays,
   ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Command, CreditCard, GraduationCap,
-  LayoutDashboard, LifeBuoy, Menu, MessageSquare, MoreHorizontal, Plus, Search, Settings2,
+  LayoutDashboard, Menu, MessageSquare, MoreHorizontal, Plus, Search, Settings2,
   ShieldCheck, Sparkles, Users, Wallet, X, ClipboardCheck, UserRoundSearch, ChartNoAxesCombined,
   PanelLeftClose, PanelLeft, Globe2, LockKeyhole
 } from "lucide-react";
