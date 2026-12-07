@@ -10,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 
-type Student = { id: string; name: string; class: string; batch?: string | null; board?: string | null; phone?: string | null };
+type Student = { id: string; access_code?: string; name: string; class: string; batch?: string | null; board?: string | null; phone?: string | null };
 type Lead = { id: string; name: string; phone?: string | null; class?: string | null; stage: string; priority?: string | null; next_follow_up_at?: string | null };
 type Attendance = { id: string; student_id: string; attendance_date: string; status: string };
 type Test = { id: string; title: string; subject: string; class: string; test_date: string; max_marks: number; batch?: string | null };
@@ -54,7 +54,7 @@ export function AcademyCommandCenter({
   const admissionStages = ["new", "contacted", "counselling", "demo", "followup", "fee_discussion", "admission"];
   const matchingStudents = students.filter(student => {
     const query = search.trim().toLowerCase();
-    return !query || student.name.toLowerCase().includes(query) || student.class.toLowerCase().includes(query) || (student.batch || "").toLowerCase().includes(query);
+    return !query || [student.name, student.phone, student.access_code, student.id, student.class, student.batch, student.board].some(value => String(value || "").toLowerCase().includes(query));
   }).slice(0, 5);
 
   return (
@@ -120,11 +120,11 @@ export function AcademyCommandCenter({
             <Badge variant="secondary">{students.length} records</Badge>
           </CardHeader>
           <CardContent className="space-y-3 p-4">
-            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by student, class or batch…" />
+            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name, phone, Student ID, class or batch…" />
             <div className="divide-y">
               {matchingStudents.map(student => (
                 <button key={student.id} onClick={() => onNavigate("students")} className="flex w-full items-center justify-between gap-3 py-3 text-left hover:bg-muted/30">
-                  <span className="min-w-0"><span className="block truncate text-sm font-semibold">{student.name}</span><span className="text-xs text-muted-foreground">Class {student.class}{student.batch ? ` · ${student.batch}` : ""}{student.board ? ` · ${student.board}` : ""}</span></span>
+                  <span className="min-w-0"><span className="block truncate text-sm font-semibold">{student.name}</span><span className="text-xs text-muted-foreground">ID {student.access_code || student.id.slice(0,8)} · Class {student.class}{student.batch ? ` · ${student.batch}` : ""}{student.board ? ` · ${student.board}` : ""}{student.phone ? ` · ${student.phone}` : ""}</span></span>
                   <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                 </button>
               ))}
