@@ -1388,7 +1388,7 @@ const AdminDashboard = ({ mode = "admin" }: { mode?: "owner" | "admin" }) => {
           onRefresh={fetchData}
           loading={isLoading}
         />
-        <Student360Profile student={student360Target} open={Boolean(student360Target)} onOpenChange={(open) => { if (!open) setStudent360Target(null); }} />
+        <Student360Profile student={student360Target} open={Boolean(student360Target)} onOpenChange={(open) => { if (!open) setStudent360Target(null); }} onRefresh={() => void fetchData()} />
 
         {/* Tabs for different sections */}
         <div id="dashboard-tabs" className="scroll-mt-24"><Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
