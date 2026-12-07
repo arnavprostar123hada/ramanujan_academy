@@ -29,6 +29,6 @@ jobs:
         # legacy errors across the app. Keep this workflow focused on touched
         # finance files; explicit-any remains a warning pending typed DB refresh.
         run: |
-          npx eslint src/pages/AdminDashboard.tsx src/components/admin/AcademicYearFeeManagement.tsx src/components/admin/FinanceCommandCentre.tsx src/components/admin/FinanceLedgerWorkspace.tsx src/lib/finance/academicYear.ts src/test/academicYear.test.ts src/pages/AdminAttendanceHub.tsx src/components/FaceAttendanceTerminal.tsx src/lib/faceRecognition.ts --rule "@typescript-eslint/no-explicit-any: warn"
+          npx eslint src/pages/AdminDashboard.tsx src/components/admin/AcademyCommandCenter.tsx src/components/admin/Student360Profile.tsx src/components/admin/AcademicYearFeeManagement.tsx src/components/admin/FinanceCommandCentre.tsx src/components/admin/FinanceLedgerWorkspace.tsx src/lib/finance/academicYear.ts src/test/academicYear.test.ts src/pages/AdminAttendanceHub.tsx src/components/FaceAttendanceTerminal.tsx src/lib/faceRecognition.ts --rule "@typescript-eslint/no-explicit-any: warn"
       - name: Build production bundle
         run: npm run build
