@@ -96,6 +96,13 @@ export function AcademicYearFeeManagement() {
   const [boardValue, setBoardValue] = useState("");
   const [batchValue, setBatchValue] = useState("");
   const [branchValue, setBranchValue] = useState("");
+  const [classTiming, setClassTiming] = useState("");
+  const [admissionWhatsapp, setAdmissionWhatsapp] = useState("");
+  const [scheduleNote, setScheduleNote] = useState("");
+  const [counsellingNotes, setCounsellingNotes] = useState("");
+  const [agreedTotalFee, setAgreedTotalFee] = useState("");
+  const [agreedScholarship, setAgreedScholarship] = useState("0");
+  const [agreedDiscount, setAgreedDiscount] = useState("0");
   const [structureForm, setStructureForm] = useState({
     academic_year: currentYear, class_name: "", board: "CBSE", course_name: "Full Course",
     fee_amount: "", effective_from: today(), effective_to: "",
@@ -246,6 +253,13 @@ export function AcademicYearFeeManagement() {
       board: boardValue.trim() ? boardValue.trim().toUpperCase() : null,
       batch: batchValue.trim() || null,
       branch_id: branchValue || null,
+      class_timing: classTiming.trim() || null,
+      admission_whatsapp_number: admissionWhatsapp.trim() || null,
+      payment_schedule_note: scheduleNote.trim() || null,
+      counselling_notes: counsellingNotes.trim() || null,
+      agreed_total_fee: agreedTotalFee === "" ? null : Number(agreedTotalFee),
+      agreed_scholarship: Number(agreedScholarship || 0),
+      agreed_discount: Number(agreedDiscount || 0),
     }).eq("id", selected.enrollment_id);
     if (error) {
       toast({ title: "Enrolment details not saved", description: error.message, variant: "destructive" });
@@ -352,6 +366,37 @@ export function AcademicYearFeeManagement() {
     setSaving(false);
   };
 
+  const printAdmissionAgreement = async () => {
+    if (!selected || !selectedStudent) return;
+    const [parent, subjectsResult, scheduleResult] = await Promise.all([
+      selectedStudent.parent_id ? (supabase as any).from("parents").select("name,phone,whatsapp_phone").eq("id", selectedStudent.parent_id).maybeSingle() : Promise.resolve({data:null}),
+      (supabase as any).from("student_subjects").select("subject").eq("student_id", selected.student_id).eq("is_enrolled", true).order("subject"),
+      selected.fee_account_id ? (supabase as any).from("fee_installments").select("due_date,amount,paid_amount,status").eq("fee_account_id", selected.fee_account_id).order("due_date") : Promise.resolve({data:[]}),
+    ]);
+    const w = window.open("", "_blank", "width=900,height=900");
+    if (!w) { toast({title:"Print window blocked",description:"Allow pop-ups to print the admission confirmation.",variant:"destructive"}); return; }
+    const total = Number(agreedTotalFee || selected.total_fee || 0);
+    const scholarship = Number(agreedScholarship || 0);
+    const discount = Number(agreedDiscount || 0);
+    const net = Math.max(0,total-scholarship-discount);
+    const phone = admissionWhatsapp || parent.data?.whatsapp_phone || parent.data?.phone || selectedStudent.phone || "—";
+    const details: Array<[string,string]> = [
+      ["Student",selected.student_name],["Parent / guardian",parent.data?.name || selectedStudent.parent_name || "—"],
+      ["Student phone",selectedStudent.phone || "—"],["WhatsApp number recorded",phone],
+      ["Academic year",selected.academic_year],["Class / board","Class "+selected.class+" / "+(boardValue || selected.board || "—")],
+      ["Branch",branches.find(b=>b.id===branchValue)?.name || selected.branch_name || "—"],
+      ["Course",selected.course_name],["Batch",batchValue || selected.batch || "—"],["Class timing",classTiming || "Not recorded"],
+      ["Subjects selected",(subjectsResult.data || []).map((r:any)=>r.subject).join(", ") || "No subjects recorded"],
+      ["Total course fee",money(total)],["Scholarship",money(scholarship)],["Discount",money(discount)],["Final net fee payable",money(net)],
+      ["Payment schedule agreed",scheduleNote || ((scheduleResult.data || []).map((r:any)=>r.due_date+": "+money(r.amount)).join(" | ") || "Not finalised")],
+      ["Counselling / admission notes",counsellingNotes || "—"],
+    ];
+    const rows = details.map((r,i)=>'<tr'+(i>=11&&i<=14?' class="fee"':'')+'><td>'+escapeHtml(r[0])+'</td><td><b>'+escapeHtml(r[1])+'</b></td></tr>').join("");
+    const instalments = (scheduleResult.data || []).length ? '<h2>Instalment details</h2><table><tr><td>Due date</td><td>Amount</td><td>Paid</td><td>Status</td></tr>'+(scheduleResult.data || []).map((r:any)=>'<tr><td>'+escapeHtml(r.due_date)+'</td><td>'+money(r.amount)+'</td><td>'+money(r.paid_amount)+'</td><td>'+escapeHtml(r.status)+'</td></tr>').join("")+'</table>' : "";
+    w.document.write('<!doctype html><html><head><title>Admission Confirmation</title><style>@page{size:A4;margin:14mm}body{font:12px Arial;color:#172033}.sheet{max-width:780px;margin:auto;padding:22px}header{display:flex;gap:16px;border-bottom:3px solid #1e3a8a;padding-bottom:12px}header img{width:70px;height:70px;object-fit:contain}h1{color:#1e3a8a;font-size:22px;margin:0}h2{font-size:15px;margin:18px 0 8px}table{width:100%;border-collapse:collapse}td{padding:7px;border-bottom:1px solid #e2e8f0}td:first-child{width:36%;color:#64748b}.fee{background:#eff6ff}.sign{display:flex;justify-content:space-between;margin-top:45px}.sign span{width:220px;border-top:1px solid #475569;text-align:center;padding-top:7px}footer{margin-top:16px;font-size:10px;color:#64748b}@media print{.sheet{padding:0}}</style></head><body><main class="sheet"><header><img src="'+logo+'"><div><h1>RAMANUJAN ACADEMY</h1><b>ADMISSION &amp; COUNSELLING CONFIRMATION</b><p>Simplifying Your Academic Preparations</p></div></header><h2>Student and course details</h2><table>'+rows+'</table>'+instalments+'<div class="sign"><span>Parent / Guardian Signature</span><span>Authorised Academy Representative</span></div><footer>This document records the subjects, batch, timing, WhatsApp contact and fee/payment terms agreed at counselling and admission.</footer></main><script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>');
+    w.document.close();
+  };
+
   const createSchedule = async () => {
     if (!selected?.fee_account_id) {
       toast({ title: "Apply a fee structure first", variant: "destructive" });
@@ -422,7 +467,16 @@ export function AcademicYearFeeManagement() {
             <div className="space-y-1"><Label>Branch</Label><NativeSelect value={branchValue} onValueChange={setBranchValue} options={branches.map(b => ({ value: b.id, label: b.name }))} placeholder="Choose branch" /></div>
             <div className="space-y-1"><Label>Batch</Label><Input value={batchValue} onChange={e => setBatchValue(e.target.value)} placeholder="Morning / Evening" /></div>
           </div>
-          <Button size="sm" variant="outline" onClick={() => void saveEnrollmentDetails()} disabled={saving}>Save enrolment details</Button>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="space-y-1"><Label>Class timing</Label><Input value={classTiming} onChange={e => setClassTiming(e.target.value)} placeholder="7:00 AM – 9:00 AM" /></div>
+            <div className="space-y-1"><Label>Parent WhatsApp number for record</Label><Input value={admissionWhatsapp} onChange={e => setAdmissionWhatsapp(e.target.value)} placeholder="+91…" /></div>
+            <div className="space-y-1"><Label>Agreed total fee (₹)</Label><Input type="number" min="0" value={agreedTotalFee} onChange={e => setAgreedTotalFee(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Scholarship (₹)</Label><Input type="number" min="0" value={agreedScholarship} onChange={e => setAgreedScholarship(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Discount (₹)</Label><Input type="number" min="0" value={agreedDiscount} onChange={e => setAgreedDiscount(e.target.value)} /></div>
+            <div className="space-y-1"><Label>Final payment schedule agreed</Label><Input value={scheduleNote} onChange={e => setScheduleNote(e.target.value)} placeholder="4 instalments of ₹50,000 with dates…" /></div>
+            <div className="space-y-1 sm:col-span-2 xl:col-span-3"><Label>Counselling / admission commitments</Label><Textarea value={counsellingNotes} onChange={e => setCounsellingNotes(e.target.value)} /></div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => void saveEnrollmentDetails()} disabled={saving}>Save admission agreement</Button><Button size="sm" onClick={() => void printAdmissionAgreement()}><Printer className="mr-2 h-4 w-4"/>Print admission confirmation</Button></div>
         </div>
         <div className="space-y-3 rounded-lg border p-4">
           <h4 className="font-semibold">Course fee structure</h4>
